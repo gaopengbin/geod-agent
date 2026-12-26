@@ -581,11 +581,19 @@ export async function createHost({codex,home,sqliteHome=home,toolsFile,emit,rece
     const failed=error=>{run?.reject(error);for(const entry of rpcPending.values()){clearTimeout(entry.timer);entry.reject(error);}rpcPending.clear();initialized=false;};
     let stderr='';
     child.stderr.setEncoding('utf8');child.stderr.on('data',chunk=>{stderr=(stderr+chunk).slice(-16384);});
-    child.on('error',failed);child.on('exit',code=>{
+    const core = child;
+    const outputLines = createInterface({input:core.stdout});
+    core.on('error',failed);
+    core.once('exit',code=>{
+      // A helper can inherit either writer. Core's exit is terminal even
+      // if that helper never sends EOF. Only release this child's readers.
+      outputLines.close();
+      core.stdout.destroy();
+      core.stderr.destroy();
       if(stderr)try{writeFileSync(join(home,'codex-stderr.log'),stderr);}catch{}
-      if(!closed)failed(new Error(`Codex process exited (${code})${stderr?'；详细错误已保存在本机引擎日志':''}`));
+      if(!closed&&child===core)failed(new Error(`Codex process exited (${code})${stderr?'；详细错误已保存在本机引擎日志':''}`));
     });
-    createInterface({input:child.stdout}).on('line',async line=>{
+    outputLines.on('line',async line=>{
       let value;try{value=JSON.parse(line);}catch{return;}
       if('id'in value&&!value.method){const pending=rpcPending.get(value.id);if(pending){rpcPending.delete(value.id);clearTimeout(pending.timer);value.error?pending.reject(Object.assign(new Error(value.error.message),{code:'CODEX_RPC_REJECTED',rpcCode:value.error.code})):pending.resolve(value.result);}return;}
       if('id'in value&&value.method){
@@ -728,7 +736,14 @@ export async function createHost({codex,home,sqliteHome=home,toolsFile,emit,rece
       if(closed)return;closed=true;unsubscribe?.();clearInterval(heartbeat);run?.reject(new Error('Codex host closed'));
       for(const entry of callbacks.values()){clearTimeout(entry.timer);entry.deadline?.close();entry.close?.();entry.reject(new Error('Codex host closed'));}callbacks.clear();
       for(const entry of rpcPending.values()){clearTimeout(entry.timer);entry.reject(new Error('Codex host closed'));}rpcPending.clear();
-      if(child&&child.exitCode===null){child.stdin.end();const timeout=setTimeout(()=>child.kill(),2000);await new Promise(resolve=>{child.once('exit',resolve);if(child.exitCode!==null)resolve();});clearTimeout(timeout);}
+      const stopping = child;
+      if(stopping && stopping.exitCode === null && stopping.signalCode === null){
+        await new Promise(resolve=>{
+          const timeout = setTimeout(()=>stopping.kill(),2000);
+          stopping.once('exit',()=>{clearTimeout(timeout);resolve();});
+          stopping.stdin.end();
+        });
+      }
       await transport.close();
       if(policyPipe){policyPipe.closeAllConnections();await new Promise(resolve=>policyPipe.close(resolve));}
       if(server.listening){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
