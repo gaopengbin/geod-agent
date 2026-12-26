@@ -1,6 +1,9 @@
 "use client";
 
 import { useReducedMotion } from "motion/react";
+import { ListTree } from "lucide-react";
+import * as Menu from "@radix-ui/react-dropdown-menu";
+import { t } from "@/i18n";
 import {
   type ComponentPropsWithRef,
   type Ref,
@@ -145,6 +148,8 @@ export function MessageScroller({
   const [railItems, setRailItems] = useState<PreviewRailItem[]>([]);
   const [activeRailId, setActiveRailId] = useState("");
   const [railOverflowing, setRailOverflowing] = useState(false);
+  const [menuMode, setMenuMode] = useState(false);
+  const idleTimerRef = useRef<number | undefined>(undefined);
   const {
     onScroll: onViewportScroll,
     onWheel: onViewportWheel,
@@ -171,6 +176,7 @@ export function MessageScroller({
     (next: boolean) => {
       if (followingRef.current === next) return;
       followingRef.current = next;
+      if (viewportRef.current) viewportRef.current.style.overflowAnchor = next ? "none" : "auto";
       onFollowChange?.(next);
     },
     [onFollowChange],
@@ -222,9 +228,19 @@ export function MessageScroller({
     const viewport = viewportRef.current;
     if (!content || !viewport) return;
 
+    if (!viewport.clientHeight || !viewport.clientWidth) return;
     const messages = Array.from(
-      content.querySelectorAll<HTMLElement>('[data-slot="message"]'),
-    );
+      content.querySelectorAll<HTMLElement>('[data-slot="message"], [data-history-stop]'),
+    ).filter(row=>!row.closest('.agent-work-records-body'));
+    const long = viewport.scrollHeight > viewport.clientHeight * 1.18 && messages.length >= 4;
+    setRailOverflowing(long);
+    if(!long) {
+      railTargetsRef.current.clear();
+      setRailItems(current=>current.length ? [] : current);
+      return;
+    }
+    // A dense index is scrollable instead of packing targets into smaller ticks.
+    setMenuMode(viewport.clientWidth < 818 || messages.length * 14 > viewport.clientHeight - 40);
     const targets = new Map<string, HTMLElement>();
     const nextItems = messages.map((message, index) => {
       let id = railIdRef.current.get(message);
@@ -234,20 +250,16 @@ export function MessageScroller({
         railIdRef.current.set(message, id);
       }
       targets.set(id, message);
-      const sender = message.dataset.from ?? "conversation";
-      const assistantResponse =
-        sender === "user"
-          ? messages
-              .slice(index + 1)
-              .find((candidate) => candidate.dataset.from === "assistant")
-          : undefined;
-      const preview = getMessagePreview(message, assistantResponse);
+      const stop=message.dataset.historyStop;
+      const preview = stop
+        ? { label: truncateMessageText(stop,PREVIEW_TITLE_LENGTH), description: undefined }
+        : getMessagePreview(message);
 
       return {
         id,
         label: preview.label,
         description: preview.description,
-        ariaLabel: `Go to ${sender} message ${index + 1} of ${messages.length}`,
+        ariaLabel: t("定位到第 {0} 项 · {1}",{"0":index+1,"1":preview.label}),
       };
     });
 
@@ -264,9 +276,6 @@ export function MessageScroller({
         );
       return unchanged ? current : nextItems;
     });
-    setRailOverflowing(
-      viewport.scrollHeight > viewport.clientHeight + 1 && messages.length > 1,
-    );
   }, [navigation]);
 
   const scheduleRailSync = useCallback(() => {
@@ -280,8 +289,12 @@ export function MessageScroller({
 
   const scrollToEnd = useCallback((behavior: ScrollBehavior) => {
     const viewport = viewportRef.current;
-    if (!viewport) return;
+    if (!viewport || !viewport.clientHeight) return;
 
+    // Content resize and turn completion may arrive in the same frame.
+    // Keep just one scroll driver active for this pane.
+    if (followFrameRef.current !== undefined) cancelAnimationFrame(followFrameRef.current);
+    followFrameRef.current = undefined;
     programmaticScrollRef.current = true;
     if (typeof viewport.scrollTo === "function") {
       viewport.scrollTo({ top: viewport.scrollHeight, behavior });
@@ -298,11 +311,13 @@ export function MessageScroller({
     if (followFrameRef.current !== undefined) return;
     const tick = () => {
       const viewport = viewportRef.current;
-      if (!viewport || !followingRef.current) { followFrameRef.current = undefined; return; }
+      if (!viewport || !viewport.clientHeight || !followingRef.current) { followFrameRef.current = undefined; programmaticScrollRef.current = false; return; }
       const target = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
       const distance = target - viewport.scrollTop;
       programmaticScrollRef.current = true;
-      if (Math.abs(distance) < 0.8) {
+      // WebView2 rounds scrollTop to physical pixels. A subpixel step can
+      // otherwise keep requesting frames after the transcript has settled.
+      if (Math.abs(distance) <= 2) {
         viewport.scrollTop = target;
         followFrameRef.current = undefined;
         if (scrollTimerRef.current) window.clearTimeout(scrollTimerRef.current);
@@ -329,8 +344,11 @@ export function MessageScroller({
       readerScrolledRef.current = true;
       setFollowing(false);
     }
-    updateActiveRailItem();
-  }, [followThreshold, setFollowing, updateActiveRailItem]);
+    if (navigation==="rail") {
+      window.clearTimeout(idleTimerRef.current);
+      idleTimerRef.current = window.setTimeout(updateActiveRailItem,105);
+    }
+  }, [followThreshold, setFollowing, updateActiveRailItem,navigation]);
 
   const leaveLiveEdge = useCallback((readerInput = true) => {
     if (readerInput) userScrollUntilRef.current = performance.now() + 1200;
@@ -351,6 +369,7 @@ export function MessageScroller({
 
   useLayoutEffect(() => {
     readerScrolledRef.current = false;
+    userScrollUntilRef.current = 0;
     setFollowing(followOutput);
     if (followOutput) scrollToEnd("auto");
   }, [followKey, followOutput, setFollowing, scrollToEnd]);
@@ -370,14 +389,24 @@ export function MessageScroller({
 
     const observer = new ResizeObserver(() => {
       scheduleRailSync();
+      const viewport = viewportRef.current;
+      if (followOutput && viewport && viewport.clientHeight > 0 && viewport.scrollHeight <= viewport.clientHeight + 1) {
+        readerScrolledRef.current = false;
+        setFollowing(true);
+        return;
+      }
       if (!followOutput || !followingRef.current) return;
-      if (busy && smooth && !reduce) animateFollow();
-      else scrollToEnd(reduce || !smooth ? "auto" : "smooth");
+      // Independent panes can grow in the same frame. Native smooth scrolls
+      // can cancel one another in WebView2. Keep following in this viewport
+      // until it settles, even if the final answer arrived in one chunk.
+      if (smooth && !reduce) animateFollow();
+      else scrollToEnd("auto");
     });
     observer.observe(content);
+    if (viewportRef.current) observer.observe(viewportRef.current);
 
     return () => observer.disconnect();
-  }, [animateFollow, busy, followOutput, reduce, scheduleRailSync, scrollToEnd, smooth]);
+  }, [animateFollow, followOutput, reduce, scheduleRailSync, scrollToEnd, setFollowing, smooth]);
 
   useEffect(() => {
     if (navigation !== "rail") {
@@ -395,23 +424,20 @@ export function MessageScroller({
     const mutationObserver =
       typeof MutationObserver === "undefined"
         ? null
-        : new MutationObserver(scheduleRailSync);
+        : new MutationObserver(records=>{
+          if(records.some(record=>record.type==="attributes" || [...record.addedNodes,...record.removedNodes].some(node=>
+            node instanceof HTMLElement && (node.matches('[data-slot="message"],[data-history-stop]') || node.querySelector('[data-slot="message"],[data-history-stop]'))
+          ))) scheduleRailSync()
+        });
     mutationObserver?.observe(content, {
       childList: true,
-      characterData: true,
+      attributes:true, attributeFilter:["data-history-stop"],
       subtree: true,
     });
 
-    const resizeObserver =
-      typeof ResizeObserver === "undefined"
-        ? null
-        : new ResizeObserver(scheduleRailSync);
-    resizeObserver?.observe(content);
-    resizeObserver?.observe(viewport);
 
     return () => {
       mutationObserver?.disconnect();
-      resizeObserver?.disconnect();
     };
   }, [navigation, scheduleRailSync]);
 
@@ -420,7 +446,9 @@ export function MessageScroller({
       if (scrollTimerRef.current) window.clearTimeout(scrollTimerRef.current);
       if (frameRef.current) cancelAnimationFrame(frameRef.current);
       if (followFrameRef.current !== undefined) cancelAnimationFrame(followFrameRef.current);
+      followFrameRef.current = undefined;
       if (railFrameRef.current) cancelAnimationFrame(railFrameRef.current);
+      window.clearTimeout(idleTimerRef.current);
     },
     [],
   );
@@ -431,14 +459,10 @@ export function MessageScroller({
       const target = railTargetsRef.current.get(item.id);
       if (!viewport || !target) return;
 
-      const lastItem = railItems.at(-1)?.id === item.id;
+      // The last question can have a long answer. Jump-to-latest is separate.
+      leaveLiveEdge();
+      readerScrolledRef.current=true;
       setActiveRailId(item.id);
-      if (lastItem) {
-        setFollowing(true);
-        scrollToEnd(reduce || !smooth ? "auto" : "smooth");
-        return;
-      }
-
       setFollowing(false);
       programmaticScrollRef.current = true;
       const viewportRect = viewport.getBoundingClientRect();
@@ -447,7 +471,7 @@ export function MessageScroller({
         viewport.scrollTop +
         targetRect.top -
         viewportRect.top -
-        (viewport.clientHeight - targetRect.height) / 2;
+        Math.min(56, viewport.clientHeight * .12);
       const behavior = reduce || !smooth ? "auto" : "smooth";
 
       if (typeof viewport.scrollTo === "function") {
@@ -460,7 +484,7 @@ export function MessageScroller({
         programmaticScrollRef.current = false;
       }, behavior === "smooth" ? 320 : 0);
     },
-    [railItems, reduce, scrollToEnd, setFollowing, smooth],
+    [leaveLiveEdge, reduce, setFollowing, smooth],
   );
 
   const viewport = (
@@ -475,7 +499,8 @@ export function MessageScroller({
         onViewportScroll?.(event);
       }}
       onWheel={(event) => {
-        if (event.deltaY < 0 && !(event.target instanceof Element && event.target.closest(".agent-work-reasoning-area, .agent-work-code-area"))) {
+        if (event.deltaY < 0 && event.currentTarget.scrollHeight > event.currentTarget.clientHeight + 1 &&
+            !(event.target instanceof Element && event.target.closest(".agent-work-reasoning-area, .agent-work-code-area"))) {
           readerScrolledRef.current = true;
           setFollowing(false);
           leaveLiveEdge();
@@ -500,7 +525,8 @@ export function MessageScroller({
         onViewportClickCapture?.(event);
       }}
       onKeyDown={(event) => {
-        if (["ArrowUp", "PageUp", "Home"].includes(event.key)) {
+        if (event.currentTarget.scrollHeight > event.currentTarget.clientHeight + 1 &&
+            ["ArrowUp", "PageUp", "Home"].includes(event.key)) {
           readerScrolledRef.current = true;
           setFollowing(false);
           leaveLiveEdge();
@@ -513,7 +539,7 @@ export function MessageScroller({
           ? "[-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           : "",
         viewportClassName,
-        navigation === "rail" && railOverflowing && "pr-10",
+        navigation === "rail" && railOverflowing && !menuMode && "has-navigation",
       )}
     >
       <div
@@ -535,12 +561,12 @@ export function MessageScroller({
   return (
     <div
       data-slot="message-scroller"
-      className={cn("min-h-0", className)}
+      className={cn("min-h-0 relative", className)}
       {...props}
     >
       {navigation === "rail" ? (
         <PreviewRail
-          items={railOverflowing ? railItems : []}
+          items={railOverflowing && !menuMode ? railItems : []}
           label={navigationLabel}
           activeId={activeRailId}
           onItemSelect={scrollToRailItem}
@@ -552,7 +578,7 @@ export function MessageScroller({
           previewClassName="mr-1 w-64 max-w-full [&_[data-slot=preview-rail-card]]:h-20 [&_[data-slot=preview-rail-card]]:overflow-hidden [&_[data-slot=preview-rail-card]]:p-3 [&_[data-slot=preview-rail-title]]:line-clamp-1 [&_[data-slot=preview-rail-title]]:text-sm [&_[data-slot=preview-rail-title]]:leading-4 [&_[data-slot=preview-rail-description]]:line-clamp-2 [&_[data-slot=preview-rail-description]]:text-sm [&_[data-slot=preview-rail-description]]:leading-4"
           railClassName={cn(
             "absolute inset-y-3 right-1 w-7 content-center py-1 [&_[data-slot=preview-rail-item]]:w-7 [&_[data-slot=preview-rail-item]]:justify-end [&_[data-slot=preview-rail-tick]]:h-px [&_[data-slot=preview-rail-tick]]:w-4 [&_[data-slot=preview-rail-tick]]:origin-right",
-            railOverflowing
+            railOverflowing && !menuMode
               ? "pointer-events-auto opacity-100"
               : "pointer-events-none opacity-0",
             railClassName,
@@ -563,6 +589,16 @@ export function MessageScroller({
       ) : (
         viewport
       )}
+      {navigation==="rail" && railOverflowing && menuMode && <Menu.Root modal={false}>
+        <Menu.Trigger className="agent-index-trigger" type="button" aria-label={navigationLabel}><ListTree size={15}/></Menu.Trigger>
+        <Menu.Portal><Menu.Content className="dock-menu agent-index-menu" sideOffset={5} collisionPadding={8} align="end">
+          <Menu.Label>{navigationLabel}</Menu.Label>
+          {railItems.map((item,index)=><Menu.Item key={item.id} data-current={activeRailId===item.id}
+            aria-label={item.ariaLabel} onSelect={()=>scrollToRailItem(item)}>
+            <span>{index+1}</span><b>{item.label}</b>
+          </Menu.Item>)}
+        </Menu.Content></Menu.Portal>
+      </Menu.Root>}
     </div>
   );
 }

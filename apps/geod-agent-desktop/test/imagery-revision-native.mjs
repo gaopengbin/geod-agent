@@ -42,7 +42,7 @@ try{
  }
  assert.equal(after.generations,before.generations);assert.deepEqual(after.planIds,before.planIds);assert.equal(after.planHash,before.planHash);assert.equal(after.originalHash,before.originalHash);
  assert.deepEqual(after.draft,before.draft);assert.equal(after.status,'resolved');assert.equal(after.reply,undefined);assert.equal(after.conversationDefault,null);assert.equal(after.stopButton,false);assert.notEqual(after.runStatus,'running');
- await page.waitForFunction(()=>document.querySelector('.agent-primary textarea')?.disabled===false);
+ await page.waitForFunction(()=>document.querySelector('[data-native-chat-prompt-editor]')?.isContentEditable===true);
  await card.getByRole('button',{name:'继续调整计划'}).scrollIntoViewIfNeeded();
  await page.screenshot({path:join(output,'native-inherited-crs.png')});
  await page.reload({waitUntil:'domcontentloaded'});await page.locator('.user-input-request').filter({hasText:'已沿用原任务坐标系'}).last().waitFor();

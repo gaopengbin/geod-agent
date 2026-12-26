@@ -1,0 +1,144 @@
+/* Orca native chat column. Keep GeoD attachment and permission state outside the plain-text editor. */
+.geo-prompt-editor {
+  min-width: 0; padding: 0; overflow: auto; overscroll-behavior: contain;
+  color: var(--foreground); font: 14px/1.58 var(--app-font); text-align: start;
+  scrollbar-width: thin; cursor: text;
+}
+.geo-prompt-editor .ProseMirror {
+  min-height: inherit; padding: 0 3px; cursor: text;
+  outline: none !important; box-shadow: none; overflow-wrap: anywhere; font: inherit;
+  white-space: pre-wrap; word-break: break-word;
+}
+.geo-prompt-editor .ProseMirror > p { margin: 0; min-height: 1lh; }
+.geo-prompt-editor .ProseMirror[aria-disabled="true"] { cursor: not-allowed; }
+.geo-prompt-editor .ProseMirror:has(> p:only-child > br.ProseMirror-trailingBreak:only-child)::before {
+  content: attr(data-placeholder-text); color: var(--app-faint-text);
+  float: inline-start; height: 0; pointer-events: none; user-select: none;
+}
+.orca-shell .orca-workspace [data-geo-pane] .agent-primary {
+  --conversation-gutter: clamp(14px, 1.65vw, 22px);
+  background: var(--chat-canvas); display: flex; flex-direction: column;
+  overflow: hidden; container-type: inline-size; container-name: native-chat;
+}
+.orca-shell .orca-workspace .agent-primary .agent-messages { flex: 1; min-height: 0; }
+.orca-shell .orca-workspace .agent-messages-viewport { padding: 16px var(--conversation-gutter) 10px; }
+.orca-shell .orca-workspace .geod-message-group {
+  width: 100%; max-width: var(--chat-content-max-width); margin-inline: auto;
+  padding-inline: 12px; gap: 18px; min-width: 0;
+}
+.orca-shell .orca-workspace .geod-message-body { font: 14px/1.65 var(--app-font); min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.orca-shell .orca-workspace .geod-message-user [data-slot="message-bubble-content"] {
+  border: 0; border-radius: 15px; max-width: min(90%, 66ch); padding: 10px 15px;
+  background: var(--chat-message); overflow-wrap: anywhere; white-space: pre-wrap;
+}
+.orca-shell .orca-workspace .geod-message-bubble { background: transparent; }
+.orca-shell .geod-message-user [data-slot="message-bubble-content"] > span[aria-hidden=true] { background: transparent; }
+.orca-shell .geod-message-user .message-boundary {
+  width: fit-content; max-width: 100%; display: flex; gap: 6px; align-items: center;
+  font: 12px/1.5 var(--app-font); border: 1px solid var(--app-line);
+  border-radius: 8px; padding: 4px 8px; background: var(--chat-canvas); white-space: nowrap;
+}
+.orca-shell .geod-message-user .message-boundary:not(:first-child) { margin-top: 8px; }
+.orca-shell .geod-message-user .message-boundary bdi { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.orca-shell .geod-message-user .message-boundary :is(svg,span:last-child) { color: var(--muted-foreground); flex:none; }
+.orca-shell .orca-workspace .agent-work-records { padding: 2px 0; }
+.orca-shell .orca-workspace .agent-start-screen {
+  flex: 1; min-height: 0; overflow-y: auto; padding: 0 var(--conversation-gutter);
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+  scrollbar-width: thin; overscroll-behavior: contain;
+}
+.orca-shell .agent-prompt-area, .orca-shell .agent-prompt-group { display: contents; }
+.orca-shell .orca-workspace .agent-start-content {
+  display: flex; flex: none; min-width: 0; width: 100%; max-width: var(--chat-content-max-width);
+  flex-direction: column; margin-block: auto; padding-block: 18px clamp(32px, 11vh, 106px);
+}
+.orca-shell .orca-workspace .agent-start-heading {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  flex: none; margin: 0; padding: 0 0 20px; text-align: center;
+}
+.orca-shell .orca-workspace .agent-start-heading > svg { color: var(--muted-foreground); margin-bottom: 10px; }
+.orca-shell .orca-workspace .agent-start-heading h1 { font-size: clamp(20px, 2.35cqw, 23px); line-height: 1.45; font-weight: 590; letter-spacing: -.025em; }
+.orca-shell .orca-workspace .geo-chat-shortcuts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; justify-content: center; }
+.orca-shell .orca-workspace .geo-chat-shortcuts button {
+  display: inline-flex; gap: 6px; padding: 6px 10px; border-radius: 7px;
+  align-items: center; font-size: 12px; color: var(--muted-foreground);
+}
+.orca-shell .orca-workspace .geo-chat-shortcuts button:hover { background: var(--app-hover); color: var(--app-text); }
+.orca-shell .orca-workspace .agent-primary .agent-composer {
+  flex: none; padding: 8px var(--conversation-gutter) 16px; width: 100%;
+  margin-inline: auto; background: var(--chat-canvas);
+}
+.orca-shell .orca-workspace .agent-primary .agent-start-screen .agent-composer { padding-inline: 0; }
+.orca-shell .orca-workspace .agent-primary .agent-composer > .geod-prompt-input {
+  min-height: auto; padding: 10px 8px 7px; max-width: var(--chat-content-max-width);
+  background: var(--chat-composer); border-radius: 14px; border: 1px solid var(--border);
+  box-shadow: none; transition: border-color 120ms ease;
+}
+.orca-shell .orca-workspace .agent-primary .agent-composer .geod-prompt-input:focus-within {
+  border-color: color-mix(in srgb, var(--foreground) 27%, var(--chat-composer));
+}
+.orca-shell .orca-workspace .geod-prompt-input .prompt-input-toolbar { min-height: 30px; gap: 4px; margin-top: 5px; }
+.orca-shell .orca-workspace .geod-prompt-input .prompt-input-toolbar button[data-variant="composer-primary"] {
+  margin-inline-start: auto; width: 30px; height: 30px; background: var(--foreground);
+  color: var(--chat-canvas); padding: 0; border-radius: 50%; box-shadow: none;
+}
+.orca-shell .orca-workspace .geod-prompt-input .prompt-input-toolbar button[data-variant="composer-primary"]:disabled {
+  opacity: .28; color: var(--chat-canvas);
+}
+.orca-shell .orca-workspace .geod-prompt-input .prompt-input-toolbar button[data-variant="composer-primary"]:enabled:hover { opacity: .85; }
+.orca-shell .orca-workspace .geod-prompt-input .prompt-input-model-trigger,
+.orca-shell .orca-workspace .composer-controls .composer-permission-trigger {
+  height: 28px; font-size: 12px; font-weight: 450; border-radius: 6px; padding-inline: 5px; white-space: nowrap;
+}
+.orca-shell .orca-workspace .geod-prompt-input .prompt-input-model-trigger span { font-size: inherit; }
+.orca-shell .orca-workspace .composer-controls .composer-permission-trigger.full-access { color: var(--app-warning); }
+.orca-shell .orca-workspace .message-queue-item { gap: 4px; }
+@container native-chat (max-width: 550px) {
+  .orca-shell .orca-workspace .agent-primary .agent-composer { padding: 6px 14px 14px; }
+  .orca-shell .orca-workspace .agent-messages-viewport { padding-inline: 14px; }
+  .orca-shell .orca-workspace .agent-start-screen { padding-inline: 14px; }
+  .orca-shell .orca-workspace .geod-message-body { font-size: 14px; }
+}
+.orca-shell .orca-workspace .geod-prompt-input .prompt-input-toolbar[data-terminal="true"] { flex-wrap: wrap; }
+.orca-shell .orca-workspace .geod-prompt-input .prompt-input-toolbar[data-compact="true"] .prompt-model-full { display: none; }
+.orca-shell .orca-workspace .geod-prompt-input .prompt-input-toolbar[data-compact="true"] .prompt-model-short { display: inline; }
+.orca-shell .orca-workspace .geod-prompt-input .prompt-input-toolbar [data-composer-control="model"] { max-width: 180px; }
+.orca-shell .orca-workspace .geod-prompt-input .prompt-input-toolbar [data-composer-control="attachments"] button { color: var(--muted-foreground); }
+
+.orca-shell .orca-workspace .agent-primary .agent-start-screen .agent-composer { padding-block: 0; }
+.orca-shell .orca-workspace .agent-primary .agent-start-screen .geo-prompt-editor { min-height: 68px; }
+.orca-shell .orca-workspace .geod-message-body :is(code,pre,kbd) { font-family: var(--app-mono); }
+.orca-shell .orca-workspace .geod-message-body :is(a, code) { overflow-wrap: anywhere; }
+.orca-shell .orca-workspace .geod-message-body .agent-markdown-table { min-width: 0; max-width: 100%; }
+.orca-shell .desk-restore-error { position: absolute; inset: 44px 0 0; display: grid; place-content: center; text-align:center; background: var(--app-surface); }
+@media (max-height: 540px) {
+  .orca-shell .orca-workspace .agent-start-heading > svg { display: none; }
+  .orca-shell .orca-workspace .agent-start-content { padding-block: 12px 30px; }
+}
+
+.composer-add-menu { max-height: min(440px, 72dvh); overflow-y: auto; scrollbar-width: thin; }
+.composer-add-menu .composer-add-label { padding: 7px 10px 4px; font-size: 11px; color: var(--app-muted-text); font-weight: 550; }
+.composer-add-menu .composer-add-label:not(:first-child) { margin-top: 4px; border-top: 1px solid var(--app-line); }
+.orca-shell .orca-workspace .agent-primary :is(.boundary-picker, .message-queue) {
+  margin: 0 auto 2px;
+  width: min(calc(100% - 2 * var(--conversation-gutter)), var(--chat-content-max-width));
+}
+@container native-chat (max-width: 550px) {
+  .orca-shell .orca-workspace .agent-primary :is(.boundary-picker, .message-queue) { width: calc(100% - 28px); }
+}
+.orca-shell .orca-workspace .agent-primary .agent-start-screen :is(.boundary-picker, .message-queue) { width: 100%; }
+.orca-shell .orca-workspace .agent-primary .agent-composer > :is(.composer-images, .composer-documents) {
+  width: 100%; max-width: var(--chat-content-max-width); margin-inline: auto;
+}
+.orca-shell .orca-workspace .message-queue-item > .message-queue-send-now { width: auto; padding: 0 6px; font-size: 12px; gap: 4px; color: var(--app-text); }
+.orca-shell .orca-workspace [data-permission-label] { white-space: nowrap; }
+.orca-shell .orca-workspace .prompt-input-toolbar[data-compact=true] .prompt-input-model-trigger { max-width: 132px; }
+
+.agent-index-trigger { position:absolute; inset: 7px 7px auto auto; z-index: 1; width: 26px; height: 26px; display:grid; place-items:center; border-radius: 6px; color:var(--app-muted-text); background:var(--app-surface); }
+.agent-index-trigger:hover, .agent-index-trigger[data-state="open"] { color: var(--app-text); background: var(--app-hover); }
+.dock-menu.agent-index-menu { width: min(330px, 84vw); max-height: min(50vh, var(--radix-dropdown-menu-content-available-height)); overflow:auto; scrollbar-width: thin; }
+.dock-menu.agent-index-menu > :first-child { padding:5px 9px; font-size:12px; color:var(--app-soft-text); }
+.dock-menu.agent-index-menu [role=menuitem] > span { margin:0; width:2.5ch; font-variant-numeric:tabular-nums; }
+.dock-menu.agent-index-menu b { min-width:0; overflow:hidden; text-overflow:ellipsis; font-weight:400; white-space:nowrap; }
+.dock-menu.agent-index-menu [data-current=true] b { color: var(--app-blue-text); }
+.agent-messages:has(.agent-index-trigger) .geod-message-group > .geod-message-user { padding-inline-end: 9px; }

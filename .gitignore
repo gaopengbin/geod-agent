@@ -12,7 +12,6 @@ apps/geod-agent-desktop/src-tauri/icons/android/
 apps/geod-agent-desktop/src-tauri/icons/ios/
 apps/geod-agent-desktop/src-tauri/icons/icon.icns
 apps/geod-agent-desktop/src-tauri/icons/icon.png
-apps/geod-agent-desktop/src-tauri/icons/64x64.png
 apps/geod-agent-desktop/src-tauri/icons/Square*Logo.png
 apps/geod-agent-desktop/src-tauri/icons/StoreLogo.png
 *.log

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {exportConversation,importConversation,searchConversations,canReuseEmptyConversation} from '../src/conversation-history.ts';
+import {exportConversation,importConversation,searchConversations,canReuseEmptyConversation,conversationTitle,userMessageParts} from '../src/conversation-history.ts';
 import {accountChatStore,CHAT_LIST_KEY,deleteStoredConversation,persistCompletedChat,restorePendingChats,savePending} from '../src/pending-generations.ts';
 const storage=()=>{const map=new Map();return{getItem:key=>map.get(key)??null,setItem:(key,value)=>map.set(key,value)};};
 const chat=id=>({conversationId:id,messages:[{role:'user',content:`Search record ${id}`}],display:[{id:`m-${id}`,role:'user',content:`Search record ${id}`}],updatedAt:'2026-10-04T00:00:00Z'});
@@ -45,4 +45,35 @@ test('portable history creates a new identity and cannot import native task or f
   assert.equal(imported.conversationId,'new-identity');assert.deepEqual(imported.planIds,[]);assert.equal(imported.pendingId,undefined);assert.equal(imported.workspaceDirectory,undefined);assert.equal(imported.display[0].sourceDraft,undefined);assert.equal(imported.display[0].backgroundJob,undefined);assert.equal(imported.messages[0].tool_calls,undefined);
   assert(exportConversation(source,'markdown').includes('Search record source'));
   assert.throws(()=>importConversation('{broken','id'));assert.throws(()=>importConversation(JSON.stringify({product:'unknown'}),'id'));
+});
+
+test('past area labels are display-only, searchable and portable without authorizing geometry',()=>{
+  const c=chat('area'),text='只核对计划',boundary={name:'跨省 · 选区',polygonCount:3};
+  const caption='\n已附加边界：跨省 · 选区 · 3 个面';
+  c.display[0]={...c.display[0],content:text,attachedBoundary:{...boundary,geometry:'private-source',id:'owned-area'}};
+  const legacy={content:text+caption};
+  for(const content of [legacy.content,text+'\r'+caption]){
+    assert.deepEqual(userMessageParts({content}),{text,boundary});
+  }
+  assert.equal(conversationTitle({display:[{role:'user',...legacy}]}),text);
+  assert.equal(searchConversations([c],'跨省 选区')[0],c);
+  assert(exportConversation(c,'markdown').includes(text+caption));
+  const payload=exportConversation(c,'json');
+  assert(!payload.includes('private-source')&&!payload.includes('owned-area'));
+  const parsed=JSON.parse(payload);
+  parsed.conversation.display[0].attachedBoundary={...boundary,geometry:'forged'};
+  const imported=importConversation(JSON.stringify(parsed),'new-id');
+  assert(!('attachedBoundary' in imported.display[0]));
+  assert.deepEqual(userMessageParts(imported.display[0]),{text,boundary});
+  assert.equal(imported.boundary,undefined);
+});
+
+test('literal captions, partial and quoted lines are never converted into selections',()=>{
+  const c=chat('quoted'),content='样例\n已附加边界：A · 2 个面';
+  c.display[0]={...c.display[0],content,attachedBoundary:null};
+  const restored=importConversation(exportConversation(c,'json'),'quoted-copy');
+  for(const item of [c.display[0],restored.display[0],{content:content+' 只是示例'},{content:content+'\n正文'},
+    {content:content.replace('2 个面','0 个面')},{content:content.replace('\n','\n> ')}]){
+    assert.deepEqual(userMessageParts(item),{text:item.content,boundary:null});
+  }
 });

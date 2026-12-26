@@ -1,19 +1,15 @@
 export type WorkspaceMode = "focus" | "map" | "tasks";
 export const conversationMinWidth = 480;
 export function workspaceArrangement(mode: WorkspaceMode, width: number, sidebarCollapsed = false) {
-  const density = width >= 1440 ? "wide" : width >= 1120 ? "overlay" : width >= 900 ? "compact" : "single";
+  const density = width >= 1440 ? "wide" : width >= 1120 ? "overlay" : width >= 1000 ? "compact" : "single";
   const rail = sidebarCollapsed || density === "compact" || density === "single";
   const sidebar = rail ? 64 : 224;
-  // Keep the same readable conversation width during window and divider resizing.
-  // When four columns no longer fit, the inspector uses the map's space instead.
-  const separateTasks = mode === "tasks" && density !== "single" && width >= sidebar + conversationMinWidth + 240 + 300;
-  const defaults = mode === "focus" || density === "single" ? [sidebar, width - sidebar]
-    : separateTasks
-      ? [sidebar, conversationMinWidth, width - sidebar - conversationMinWidth - (density === "wide" ? 336 : 300), density === "wide" ? 336 : 300]
-    : [sidebar, conversationMinWidth, width - sidebar - conversationMinWidth];
-  const minimums = defaults.length === 2 ? [rail ? 64 : 180, Math.min(conversationMinWidth, width - sidebar)]
-    : defaults.length === 4 ? [rail ? 64 : 180, conversationMinWidth, 240, 300] : [rail ? 64 : 180, conversationMinWidth, 240];
-  return { density, rail, tasksOverlay: mode === "tasks" && defaults.length === 3, key: `${density}-${defaults.length}${sidebarCollapsed && density !== "compact" && density !== "single" ? "-rail" : ""}`, defaults, minimums };
+  const mapSplit = mode !== "focus" && density !== "single";
+  const conversation = Math.max(conversationMinWidth, Math.min(560, Math.round((width - sidebar) * .36)));
+  const defaults = mapSplit ? [sidebar, width - sidebar - conversation, conversation] : [sidebar, width - sidebar];
+  const sidebarMin = rail ? 64 : 180;
+  const minimums = mapSplit ? [sidebarMin, 240, conversationMinWidth] : [sidebarMin, Math.min(conversationMinWidth, width - sidebar)];
+  return { density, rail, mapSplit, key: `${density}-${mapSplit ? "map-chat" : "2"}${rail && density !== "compact" && density !== "single" ? "-rail" : ""}`, defaults, minimums };
 }
 
 // A smaller window selects another arrangement instead of scaling down every panel.
@@ -27,7 +23,6 @@ export function fitPanelWidths(preferred: number[], width: number, minimums: num
 }
 
 // Resize the nearest panel first, then borrow remaining space from its neighbours.
-// A wide inspector must not strand space or stop as soon as the map reaches its minimum.
 export function resizePanelWidths(initial: number[], minimums: number[], index: number, delta: number) {
   const next = [...initial];
   const donors = delta >= 0

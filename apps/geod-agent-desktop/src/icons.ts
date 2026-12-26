@@ -39,6 +39,7 @@ export {
   LogOut,
   LoaderCircle as Loader2,
   Map as MapTrifold,
+  MapPin,
   SquarePen as NewChat,
   Minus,
   Moon,

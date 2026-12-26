@@ -85,7 +85,7 @@ impl DataRequest {
         match self {
             Self::Vector(r) => r.source.url(),
             Self::Tiles3d(r) => &r.tileset_url,
-            Self::Online(r) => r.source_url.as_deref().unwrap_or(""),
+            Self::Online(r) => r.regional.as_ref().and_then(|s|s.sources.first().or(s.snapshot.as_ref()).map(|s|s.url.as_str())).or(r.source_url.as_deref()).unwrap_or(""),
             Self::Raster(r)=>&r.source_url,
         }
     }
@@ -407,21 +407,27 @@ pub(crate) fn data_download_plan(
     if let DataRequest::Vector(spec)=&mut request {
         if let Some(id)=&spec.connection_id {
             let connection=crate::data_credentials::bind(&state,&owner,id)?;
-            if connection.kind!="mvt" {return Err(workspace_error("DATA_CONNECTION_INVALID","请选择 MVT 矢量服务连接"));}
             if spec.connection_revision.as_ref().is_some_and(|r|r!=&connection.revision){return Err(workspace_error("DATA_CONNECTION_CHANGED","连接已更新，请重新生成计划"));}
             match &mut spec.request.source {
                 geod_vector::Source::Mvt{id,name,url_template,attribution,..}=>{
+                    if connection.kind!="mvt"{return Err(workspace_error("DATA_CONNECTION_INVALID","请选择 MVT 矢量服务连接"));}
                     *id=connection.id.clone();*name=connection.name.clone();*url_template=connection.source_url();
                     if reqwest::Url::parse(url_template).ok().is_some_and(|u|u.host_str()==Some("api.mapbox.com")){*attribution="© Mapbox © OpenStreetMap".into();}
                 },
-                _=>return Err(workspace_error("DATA_CONNECTION_INVALID","此连接仅适用于 MVT 数据")),
+                geod_vector::Source::Poi{provider,..}=>{
+                    if connection.kind!="poi"||connection.source_url()!=provider.endpoint(){return Err(workspace_error("DATA_CONNECTION_INVALID","POI 连接必须与当前数据提供方一致，不能将 Key 用于其他接口"));}
+                    if !connection.credential_ready{return Err(workspace_error("DATA_CREDENTIAL_REQUIRED","POI 连接尚未配置 Key，请在本机连接窗口填写后继续；范围、分类和坐标系参数无需重选"));}
+                },
+                _=>return Err(workspace_error("DATA_CONNECTION_INVALID","此连接仅适用于 MVT 或 POI 数据")),
             }
             spec.connection_revision=Some(connection.revision);
         }
+        if matches!(spec.source,geod_vector::Source::Poi{..})&&spec.connection_id.is_none(){return Err(workspace_error("DATA_CREDENTIAL_REQUIRED","请先在矢量与 POI 连接中配置自有 Key，再使用保存的连接创建任务"));}
     }
     if let DataRequest::Tiles3d(spec) = &mut request {
         if let Some(id) = &spec.connection_id {
             let connection = crate::data_credentials::bind(&state, &owner, id)?;
+            if !matches!(connection.kind.as_str(),"direct"|"cesiumIon"){return Err(workspace_error("DATA_CONNECTION_INVALID","此连接用于矢量或 POI 数据，不能作为三维数据源"));}
             if spec
                 .connection_revision
                 .as_ref()
@@ -440,8 +446,34 @@ pub(crate) fn data_download_plan(
         // Caller snapshots cannot replace the actual conversation-bound source.
         spec.source_boundary=if let Some(id)=&spec.source_boundary_id {Some(crate::boundary_inputs::boundaries_get(state.clone(),conversation_id.clone(),id.clone())?)}else{None};
         if spec.source_boundary.is_some(){spec.source_crs=Some("EPSG:4326".into());}
+        spec.bind_local(Path::new(&workspace.directory))?;
         spec.bind(&app,&owner)?;
     }
+    if let DataRequest::Online(spec)=&mut request{if let Some(regional)=&mut spec.regional{
+        regional.bounds=spec.bounds.ok_or_else(||workspace_error("REGIONAL_INPUT_INVALID","区域数据需要确认范围"))?;
+        regional.boundary=spec.boundary.clone();regional.target_crs=spec.target_crs.clone().unwrap_or_default();regional.outputs=spec.outputs.clone();
+        let expected=regional.unprepared().validate()?;
+        let db=open_data_db(&state.db_path)?;
+        let existing=db.query_row(&format!("{SELECT} WHERE owner_id=?1 AND conversation_id=?2 AND idempotency_key=?3"),params![owner,conversation_id,idempotency_key],row).optional().map_err(storage_error)?;
+        if let Some(existing)=existing{
+            if let DataRequest::Online(previous)=&existing.request{if previous.regional.as_ref().is_some_and(|p|p.unprepared().validate().is_ok_and(|p|p==expected))&&existing.title==title.trim(){check_binding(&db,&existing,&workspace.directory)?;return Ok(existing);}}
+            return Err(workspace_error("IDEMPOTENCY_CONFLICT","相同任务标识对应不同的区域数据请求"));
+        }
+        // Repeated exploration cannot refreeze a mutable 'latest' package or
+        // create another approval when the confirmed conditions did not change.
+        let mut stmt=db.prepare(&format!("{SELECT} WHERE owner_id=?1 AND conversation_id=?2 ORDER BY created_at DESC")).map_err(storage_error)?;
+        for previous in stmt.query_map(params![owner,conversation_id],row).map_err(storage_error)?{
+            let previous=previous.map_err(storage_error)?;
+            if !previous.cleaned&&!matches!(previous.status.as_str(),"discarded"|"cancelled"){if let DataRequest::Online(old)=&previous.request{if old.regional.as_ref().is_some_and(|p|p.unprepared().validate().is_ok_and(|p|p==expected)){check_binding(&db,&previous,&workspace.directory)?;if previous.status=="completed"{verified_files(&previous)?;}return Ok(previous);}}}
+        }
+        // Both Tauri's synchronous command and the async headless dispatcher
+        // enter here. A separate scoped thread avoids nesting block_on inside
+        // the headless runtime, and no SQLite transaction spans metadata I/O.
+        let prepared=std::thread::scope(|scope|scope.spawn(||tauri::async_runtime::block_on(expected.prepare(&app))).join()).map_err(|_|workspace_error("REGIONAL_PLAN_UNCERTAIN","区域快照读取中断，未重复创建任务"))??;
+        spec.outputs=prepared.outputs.clone();*regional=prepared;
+    }}
+    let needs_vector_runtime=match &request{DataRequest::Vector(spec)=>spec.outputs.contains(&geod_vector::OutputFormat::Shapefile),DataRequest::Online(spec)=>spec.regional.is_some()||spec.relative_path.is_some()||spec.outputs.iter().any(|v|v=="shapefile"),_=>false};
+    if needs_vector_runtime{let _readiness=crate::python_runtime::gis_command("",&["gis-common","gis-vector"])?;}
     if let DataRequest::Raster(spec)=&mut request{
         let db=open_data_db(&state.db_path)?;
         let existing=db.query_row(&format!("{SELECT} WHERE owner_id=?1 AND conversation_id=?2 AND idempotency_key=?3"),params![owner,conversation_id,idempotency_key],row).optional().map_err(storage_error)?;
@@ -594,6 +626,28 @@ pub(crate) fn data_download_start_auto(
     )
 }
 
+fn user_approval_for(db:&Connection,owner:&str,id:&str,hash:&str,status:&str,cleaned:bool)->Result<bool,AppError>{
+    if cleaned||!matches!(status,"failed"|"interrupted"|"queued"|"downloading"|"verifying"|"completed"|"partial"){return Ok(false);}
+    db.query_row("SELECT EXISTS(SELECT 1 FROM data_download_tasks WHERE id=?1 AND owner_id=?2 AND plan_hash=?3 AND approved_by=?2 AND approval_mode='user-confirmed')",params![id,owner,hash],|r|r.get(0)).map_err(storage_error)
+}
+#[cfg(test)]mod exact_confirmation_tests{
+    use super::*;
+    #[test]fn recovery_reuses_only_the_same_explicit_user_confirmation(){
+        let db=Connection::open_in_memory().unwrap();db.execute_batch("CREATE TABLE data_download_tasks(id TEXT,owner_id TEXT,plan_hash TEXT,approved_by TEXT,approval_mode TEXT);INSERT INTO data_download_tasks VALUES('task','owner','hash','owner','user-confirmed');").unwrap();
+        assert!(user_approval_for(&db,"owner","task","hash","failed",false).unwrap());
+        assert!(user_approval_for(&db,"owner","task","hash","interrupted",false).unwrap());
+        for(owner,hash,status,cleaned)in[("other","hash","failed",false),("owner","different","failed",false),("owner","hash","pending",false),("owner","hash","cancelled",false),("owner","hash","failed",true)]{assert!(!user_approval_for(&db,owner,"task",hash,status,cleaned).unwrap());}
+        db.execute("UPDATE data_download_tasks SET approval_mode='workspace-full-access'",[]).unwrap();assert!(!user_approval_for(&db,"owner","task","hash","failed",false).unwrap());
+    }
+}
+#[tauri::command]
+pub(crate) fn data_download_approval_status(app:AppHandle,state:State<'_,AppState>,services:State<'_,services::ServiceState>,conversation_id:String,task_id:String,plan_hash:String)->Result<bool,AppError>{
+    let workspace=read_workspace(&app,&state,&services,&conversation_id)?;let owner=owner(&services)?;let db=open_data_db(&state.db_path)?;
+    let task=get(&db,&owner,&conversation_id,&task_id)?;check_binding(&db,&task,&workspace.directory)?;
+    if task.plan_hash!=plan_hash{return Ok(false);}
+    user_approval_for(&db,&owner,&task.id,&task.plan_hash,&task.status,task.cleaned)
+}
+
 fn start(
     app: &AppHandle,
     state: &AppState,
@@ -633,7 +687,8 @@ fn start(
     if running.contains_key(id) || matches!(task.status.as_str(), "completed" | "partial") {
         return Ok(task);
     }
-    if automatic && workspace.permission != WorkspacePermission::FullAccess {
+    let previous_confirmation=user_approval_for(&db,&owner,id,plan_hash,&task.status,task.cleaned)?;
+    if automatic && workspace.permission != WorkspacePermission::FullAccess&&!previous_confirmation {
         return Err(workspace_error("APPROVAL_REQUIRED","当前工作区要求在任务卡片确认下载计划"));
     }
     if !matches!(
@@ -677,7 +732,7 @@ fn start(
         )
         .map_err(storage_error)?;
     let control = Arc::new(Control::new());
-    let changed=db.execute("UPDATE data_download_tasks SET status='queued',error=NULL,manifest_json=NULL,diagnostic_json=NULL,approved_by=?2,approval_mode=?3,updated_at=?4 WHERE id=?1 AND status IN ('pending','failed','cancelled','interrupted') AND NOT EXISTS(SELECT 1 FROM data_task_visibility v WHERE v.task_id=?1)",params![id,owner,if automatic{"workspace-full-access"}else{"user-confirmed"},Utc::now().to_rfc3339()]).map_err(storage_error)?;
+    let changed=db.execute("UPDATE data_download_tasks SET status='queued',error=NULL,manifest_json=NULL,diagnostic_json=NULL,approved_by=?2,approval_mode=?3,updated_at=?4 WHERE id=?1 AND status IN ('pending','failed','cancelled','interrupted') AND NOT EXISTS(SELECT 1 FROM data_task_visibility v WHERE v.task_id=?1)",params![id,owner,if automatic&&!previous_confirmation{"workspace-full-access"}else{"user-confirmed"},Utc::now().to_rfc3339()]).map_err(storage_error)?;
     if changed!=1{return Err(workspace_error("DATA_TASK_STATE","任务状态已变化或已清理，请刷新任务列表。"));}
     running.insert(id.into(), control.clone());
     drop(running);
@@ -982,6 +1037,7 @@ fn verified_files(task: &DataTask) -> Result<Value, AppError> {
                     geod_vector::OutputFormat::Mbtiles => "mbtiles",
                     geod_vector::OutputFormat::Geojson => "geojson",
                     geod_vector::OutputFormat::Gpkg => "gpkg",
+                    geod_vector::OutputFormat::Shapefile => "shapefile",
                 };
                 manifest.assets.iter().any(|asset| asset.kind == kind)
             });

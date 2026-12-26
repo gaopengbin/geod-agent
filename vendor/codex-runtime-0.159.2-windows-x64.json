@@ -8,8 +8,23 @@
   "npmArchivePrefix": "node-v24.21.0-win-x64/node_modules/npm/",
   "files": {
     "codex.exe": {
-      "sha256": "52f75c649bebb8001102a1dd129c1ea6d02b0940321e6d7e82ee0526753bd58a",
-      "source": "https://github.com/openai/codex/releases/download/rust-v0.159.2/codex-x86_64-pc-windows-msvc.exe"
+      "sha256": "609c6382d93e3fed9212f18e719ddaa7de6bc1cbe1645f8f710a469455be0b92",
+      "transport": "geod-ipc-v1",
+      "source": "https://codeload.github.com/openai/codex/tar.gz/refs/tags/rust-v0.159.2",
+      "commit": "ff6aec96948b70d94983af2641a6b67c94faeff5",
+      "archiveSha256": "da1fb76975416fe137f174dd3fd6c7b778ace11629f0607451474bfd78d98d83",
+      "toolchain": "1.95.0",
+      "lockSha256": "e85460a5c2a1f92d73ca0a40219c846f6a10d729f3186667485372c3aa82cfbf",
+      "patch": "codex-0.159.2-geod-ipc-v1.patch",
+      "patchSha256": "8d500462383e38eefc125c594769c22430d4c64a75a026b58dcc4931e267af70",
+      "patchedSources": {
+        "websocket-client/src/dialer.rs": "96b64b1d4ec4c3e2ec5fa220a55f491b67ec1742b19df2641a94799fd39f1dae",
+        "core/src/client.rs": "8bb85925ad0d655886173906baab8ba930a4171ca1a86f719214ea423a796960"
+      },
+      "upstreamBinary": {
+        "sha256": "52f75c649bebb8001102a1dd129c1ea6d02b0940321e6d7e82ee0526753bd58a",
+        "source": "https://github.com/openai/codex/releases/download/rust-v0.159.2/codex-x86_64-pc-windows-msvc.exe"
+      }
     },
     "codex-code-mode-host.exe": {
       "sha256": "88c55dcd4f4a0b8767991bceb5bdb8d05f72c53643714694925f33a11ced646f",

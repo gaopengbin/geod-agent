@@ -29,6 +29,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 key: "building".into(),
                 value: None,
             }],
+            required_tags:vec![],name_contains:None,
         },
         _ => return Err("kind must be mvt or osm".into()),
     };

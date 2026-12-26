@@ -58,7 +58,7 @@ pub(crate) struct ResolvedCredential {
 }
 impl ResolvedCredential {
     pub(crate) fn apply_vector(self,options:&mut geod_vector::NetworkOptions)->Result<(),AppError>{
-        if self.connection.kind!="mvt" {return Err(error("不是矢量服务凭证"));}
+        if !matches!(self.connection.kind.as_str(),"mvt"|"poi") {return Err(error("不是矢量服务凭证"));}
         options.headers=self.secrets.headers;options.query=self.secrets.query;Ok(())
     }
     pub(crate) async fn resolve_terrain(self, asset_id: Option<u64>, proxy: Option<&str>) -> Result<geod_tiles3d::ion::TerrainEndpoint, String> {
@@ -71,6 +71,7 @@ impl ResolvedCredential {
         self,
         proxy: Option<&str>,
     ) -> Result<geod_tiles3d::ion::ResolvedEndpoint, String> {
+        if !matches!(self.connection.kind.as_str(),"direct"|"cesiumIon"){return Err("此连接不是三维数据连接".into());}
         if self.connection.kind == "cesiumIon" {
             let mut endpoint = geod_tiles3d::ion::resolve(
                 self.connection.asset_id.unwrap_or(0),
@@ -163,6 +164,12 @@ fn normalize(mut draft: ConnectionDraft) -> Result<ConnectionDraft, AppError> {
         return Err(error("请输入连接名称"));
     }
     match draft.kind.as_str() {
+        "poi"=>{
+            let raw=draft.tileset_url.as_deref().unwrap_or("");
+            let provider=[geod_vector::poi::Provider::Amap,geod_vector::poi::Provider::Baidu].into_iter().find(|p|p.endpoint()==raw)
+                .ok_or_else(||error("POI 连接请选择内置高德或百度接口，不能将 Key 发送到其他地址"))?;
+            draft.required_query=vec![provider.key_parameter().into()];draft.asset_id=None;
+        },
         "direct" | "mvt" => {
             let url=public_url(draft.tileset_url.as_deref().unwrap_or(""))?;
             draft.tileset_url=Some(if draft.kind=="mvt"{url.replace("%7B","{").replace("%7D","}")}else{url});
@@ -177,7 +184,7 @@ fn normalize(mut draft: ConnectionDraft) -> Result<ConnectionDraft, AppError> {
         _ => return Err(error("请选择三维连接类型")),
     }
     if draft.required_query.len()>32||draft.required_query.iter().any(|n|n.is_empty()||n.len()>100||!n.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'||b==b'-')){return Err(error("查询参数名称无效"));}
-    if draft.kind!="mvt"&&!draft.required_query.is_empty(){return Err(error("此服务不支持查询凭证"));}
+    if !matches!(draft.kind.as_str(),"mvt"|"poi")&&!draft.required_query.is_empty(){return Err(error("此服务不支持查询凭证"));}
     draft.required_query.sort();draft.required_query.dedup();
     if draft.required_headers.len() > 32 {
         return Err(error("最多可配置 32 个请求头"));
@@ -378,7 +385,7 @@ pub(crate) fn tiles3d_connection_save(
         }
     }
     if let Some(query)=query {
-        if connection.kind!="mvt"||query.len()>32{return Err(error("查询凭证仅适用于 MVT 服务"));}
+        if !matches!(connection.kind.as_str(),"mvt"|"poi")||query.len()>32{return Err(error("查询凭证仅适用于 MVT 或 POI 服务"));}
         for (name,value) in query {
             if name.is_empty()||name.len()>100||!name.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'||b==b'-')||value.len()>8192||value.chars().any(char::is_control){return Err(error("查询凭证格式无效"));}
             connection.required_query.push(name.clone());if !value.is_empty(){secrets.query.insert(name,value);}
@@ -475,6 +482,26 @@ pub(crate) async fn tiles3d_connection_test(
     })
     .await
     .map_err(|_| error("连接检查线程中断"))??;
+    if credential.connection.kind=="poi"{
+        let provider=[geod_vector::poi::Provider::Amap,geod_vector::poi::Provider::Baidu].into_iter().find(|p|p.endpoint()==credential.connection.source_url())
+            .ok_or_else(||error("POI 连接地址无效"))?;
+        let mut url=reqwest::Url::parse(provider.endpoint()).map_err(|_|error("POI 连接地址无效"))?;
+        let mut query=std::collections::BTreeMap::new();
+        match provider{
+            geod_vector::poi::Provider::Amap=>{query.insert("polygon","116.397000,39.918000|116.398000,39.917000");query.insert("keywords","银行");query.insert("offset","1");query.insert("page","1");},
+            geod_vector::poi::Provider::Baidu=>{query.insert("bounds","39.917000,116.397000,39.918000,116.398000");query.insert("query","银行");query.insert("page_size","10");query.insert("page_num","0");query.insert("coord_type","2");query.insert("ret_coordtype","gcj02ll");}
+        }
+        url.query_pairs_mut().extend_pairs(query);url.query_pairs_mut().extend_pairs(&credential.secrets.query);
+        let builder=network::apply(reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).connect_timeout(Duration::from_secs(15)).timeout(Duration::from_secs(30)),proxy.as_deref()).map_err(|_|error("POI 代理配置无效"))?;
+        let mut request=builder.build().map_err(|_|error("无法准备 POI 连接"))?.get(url);
+        for(name,value)in &credential.secrets.headers{request=request.header(name,value);}
+        let mut response=request.send().await.map_err(|_|error("无法连接 POI 服务，请检查网络和代理"))?;
+        if !response.status().is_success(){return Err(error(format!("POI 服务返回 HTTP {}",response.status().as_u16())));}
+        let mut bytes=Vec::new();while let Some(chunk)=response.chunk().await.map_err(|_|error("POI 响应中断"))?{if bytes.len()+chunk.len()>2*1024*1024{return Err(error("POI 响应过大"));}bytes.extend_from_slice(&chunk);}
+        let value:serde_json::Value=serde_json::from_slice(&bytes).map_err(|_|error("POI 服务未返回 JSON"))?;
+        geod_vector::poi::check_response(provider,&value).map_err(|e|error(e.to_string()))?;
+        return Ok(serde_json::json!({"connected":true,"version":provider.name(),"sampleQuery":true,"completeDatasetVerified":false}));
+    }
     if credential.connection.kind=="mvt" {
         let raw=credential.connection.source_url().replace("{z}","0").replace("{x}","0").replace("{y}","0");
         let mut builder=reqwest::Client::builder().gzip(true).timeout(Duration::from_secs(30)).redirect(reqwest::redirect::Policy::none());
@@ -545,6 +572,15 @@ async fn test_endpoint(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn poi_profiles_pin_the_credential_origin_and_use_provider_specific_key_names(){
+        for provider in [geod_vector::poi::Provider::Amap,geod_vector::poi::Provider::Baidu]{
+            let draft=normalize(ConnectionDraft{name:provider.name().into(),kind:"poi".into(),tileset_url:Some(provider.endpoint().into()),asset_id:None,required_headers:vec![],required_query:vec!["unexpected_query".into()]}).unwrap();
+            assert_eq!(draft.required_query,vec![provider.key_parameter().to_string()]);
+            let mut bad=draft.clone();bad.tileset_url=Some(format!("{}?{}=private",provider.endpoint(),provider.key_parameter()));assert!(normalize(bad).is_err());
+            let mut bad=draft.clone();bad.tileset_url=Some("https://example.com/collect-key".into());assert!(normalize(bad).is_err());
+        }
+    }
     #[test]
     fn mvt_query_credentials_are_runtime_only_and_placeholders_survive(){
         let draft=normalize(ConnectionDraft{name:"Authenticated vector".into(),kind:"mvt".into(),tileset_url:Some("https://api.example.com/{z}/{x}/{y}.pbf".into()),asset_id:None,required_headers:vec![],required_query:vec!["access_token".into()]}).unwrap();

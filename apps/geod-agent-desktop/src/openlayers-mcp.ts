@@ -2,7 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { z } from "zod";
-import { registerOpenLayersDefinitions } from "./openlayers-tool-definitions";
+import { registerOpenLayersDefinitions } from "./openlayers-tool-definitions.ts";
 import type { McpToolList } from "./api";
 
 export const OPENLAYERS_ID = "builtin-openlayers-mcp";
@@ -11,7 +11,8 @@ const ENABLED_KEY = "geod-openlayers-mcp-enabled-1";
 export function openLayersEnabled() { return localStorage.getItem(ENABLED_KEY) !== "false"; }
 export function setOpenLayersEnabled(value: boolean) { localStorage.setItem(ENABLED_KEY, String(value)); }
 type Execute = (name: string, args: Record<string, unknown>) => Promise<unknown>;
-let session: { conversationId: string; client: Client; ready: Promise<void> } | null = null;
+// Each mounted conversation controls its own map, regardless of keyboard focus.
+const sessions = new Map<string, { conversationId: string; client: Client; ready: Promise<void> }>();
 
 /** Real MCP Client/Server messages use a local transport in the WebView. The
  * original browser bridge handles commands, and no background console is needed. */
@@ -42,32 +43,35 @@ export function attachOpenLayers(conversationId: string, execute: Execute) {
   // A development StrictMode unmount may close a session during its handshake.
   // Callers still receive the rejection when awaiting ready.
   void owned.ready.catch(() => {});
-  session = owned;
-  return () => { if (session === owned) session = null; void client.close(); void server.close(); };
+  sessions.set(conversationId, owned);
+  return () => { if (sessions.get(conversationId) === owned) sessions.delete(conversationId); void client.close(); void server.close(); };
 }
 
 async function currentSession(conversationId: string, inspecting = false) {
   if (!inspecting && !openLayersEnabled()) throw new Error("OPENLAYERS_DISABLED: 请启用 OpenLayers MCP");
-  const owned = session;
+  const owned = sessions.get(conversationId);
   if (!owned || owned.conversationId !== conversationId) throw new Error("MAP_NOT_READY: 当前对话地图尚未就绪");
   await owned.ready;
-  if (session !== owned) throw new Error("MAP_SESSION_CHANGED: 对话已切换");
+  if (sessions.get(conversationId) !== owned) throw new Error("MAP_SESSION_CHANGED: 对话已切换");
   return owned;
 }
 export async function openLayersTools(conversationId: string): Promise<McpToolList> {
   const owned = await currentSession(conversationId, true);
   const result = await owned.client.listTools();
+  if (sessions.get(conversationId) !== owned) throw new Error("MAP_SESSION_CHANGED: 对话地图已重新加载");
   return { connectorId: OPENLAYERS_ID, name: "OpenLayers MCP · 当前对话地图", tools: result.tools };
 }
 export async function openLayersCall(conversationId: string, name: string, args: Record<string, unknown>) {
   const owned = await currentSession(conversationId);
   const { tools } = await owned.client.listTools();
+  if (sessions.get(conversationId) !== owned) throw new Error("MAP_SESSION_CHANGED: 对话地图已重新加载");
   if (!tools.some(tool => tool.name === name)) return {
     error: "UNKNOWN_MAP_TOOL", connectorId: OPENLAYERS_ID, requestedTool: name,
     message: "工具名称不在当前地图 MCP 中，请使用已发现的准确名称和参数。",
     availableTools: tools.map(tool => tool.name), next: "extensions_list(query: OpenLayers)",
   };
   const result = await owned.client.callTool({ name, arguments: args });
+  if (sessions.get(conversationId) !== owned) throw new Error("MAP_SESSION_CHANGED: 对话地图已重新加载");
   const text = (result.content as { type: string; text?: string }[]).filter(item => item.type === "text").map(item => item.text).join("\n");
   if (result.isError) return { error: "MAP_TOOL_FAILED", message: text };
   try { return JSON.parse(text) as unknown; } catch { return { text }; }

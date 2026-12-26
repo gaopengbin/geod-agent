@@ -38,6 +38,7 @@ pub(crate) async fn execute(
     a: Value,
     key: &str,
 ) -> Result<Value, AppError> {
+    let a=if tool=="data_download_plan"{crate::vector_sources::apply_plan_args(a)?}else{a};
     if !a.is_object() {
         return Err(workspace_error("TOOL_INPUT_INVALID", "工具参数需要对象"));
     }
@@ -51,6 +52,12 @@ pub(crate) async fn execute(
         };
     }
     match tool {
+        "data_region_match"=>crate::geofabrik::data_region_match(app.clone(),state.clone(),services.clone(),conversation.into(),a["bounds"].as_array().map(|_|field(&a,"bounds")).transpose()?,a["boundaryId"].as_str().map(str::to_owned),a["packageFormat"].as_str().unwrap_or("gpkg").into(),a["refresh"].as_bool(),a["cacheOnly"].as_bool()).await,
+        "data_regions_list"=>crate::geofabrik::data_regions_list(app.clone(),a["query"].as_str().map(str::to_owned),a["offset"].as_u64().map(|n|n as usize),a["limit"].as_u64().map(|n|n as usize)).await,
+        "data_region_resolve"=>crate::geofabrik::data_region_resolve(app.clone(),f!("regionId"),f!("packageFormat")).await,
+        "data_sources_list"=>Ok(crate::vector_sources::list(a["query"].as_str().unwrap_or(""),a["topic"].as_str(),a["region"].as_str(),a["access"].as_str(),a["offset"].as_u64().unwrap_or(0)as usize,a["limit"].as_u64().unwrap_or(8)as usize)),
+        "data_local_inspect"=>crate::online_exports::vector_local_inspect(app.clone(),conversation.into(),f!("relativePath"),a["layer"].as_str().map(str::to_owned),a["csvEncoding"].as_str().map(str::to_owned),a["offset"].as_u64().map(|v|v as usize),a["limit"].as_u64().map(|v|v as usize)).await,
+        "data_source_resolve"=>{let id:String=f!("id");crate::vector_sources::resolve(&id)},
         "ask_user" => Err(workspace_error("USER_INPUT_REQUIRED", "此任务需要用户补充需求。后台不会代填答案，请回到会话明确要求后重试。")),
         "attachment_list"=>crate::image_inputs::conversation_attachments_list(app.clone(),conversation.into()),
         "attachment_read"=>crate::attachment_inputs::document_attachment_read(app.clone(),conversation.into(),f!("id"),f!("offset"),f!("limit")).await,
@@ -410,13 +417,23 @@ pub(crate) async fn execute(
                 let mut spec=json!({"sourceUrl":a["sourceUrl"],"bounds":bounds,"outputs":a.get("outputFormats").cloned().unwrap_or(json!(["geotiff"])),"targetCrs":a["targetCrs"],"rasterFunction":a["rasterFunction"],"bandIds":a.get("bandIds").cloned().unwrap_or(json!([]))});
                 if let Some(range)=a.get("timeRange"){spec["timeRange"]=range.clone();}if let Some(b)=&boundary{spec["boundary"]=json!(b.geometry);}
                 json!({"kind":"raster","spec":spec})
-            } else if kind=="online"||kind=="boundary"{
+            } else if kind=="regional"{
+                let outputs=a.get("outputFormats").cloned().unwrap_or(json!(["gpkg"]));
+                let target=a["targetCrs"].as_str().map(str::to_owned).or(workspace.output_crs.clone()).ok_or_else(||workspace_error("OUTPUT_CRS_REQUIRED","请保留或确认成果坐标系"))?;
+                let mut regional=json!({"regionId":a["regionId"].as_str().unwrap_or("auto"),"packageFormat":a["packageFormat"].as_str().unwrap_or("gpkg"),"datasets":a["datasets"],"bounds":bounds,"targetCrs":target,"outputs":outputs});
+                if let Some(id)=a.get("sourceSnapshotId"){regional["snapshotId"]=id.clone();}
+                if let Some(id)=a.get("sourceSetId"){regional["sourceSetId"]=id.clone();}
+                if let Some(b)=&boundary{regional["boundary"]=json!(b.geometry);}
+                let mut spec=json!({"regional":regional,"bounds":bounds,"targetCrs":target,"outputs":outputs});
+                if let Some(b)=&boundary{spec["boundary"]=json!(b.geometry);}
+                json!({"kind":"online","spec":spec})
+            } else if kind=="online"||kind=="boundary"||kind=="local"{
                 let mut spec=json!({"outputs":a.get("outputFormats").cloned().unwrap_or(json!(["geojson","gpkg"])),"maxFeatures":a.get("maxFeatures").cloned().unwrap_or(json!(10000)),"pageSize":a.get("pageSize").cloned().unwrap_or(json!(500))});
-                for key in ["sourceUrl","onlineConnectionId","layer","sourceCrs","targetCrs","sourceBoundaryId","dissolve"]{if let Some(value)=a.get(key){spec[key]=value.clone();}}
+                for key in ["sourceUrl","onlineConnectionId","layer","sourceCrs","targetCrs","sourceBoundaryId","dissolve","relativePath","csvCoordinates","csvEncoding"]{if let Some(value)=a.get(key){spec[key]=value.clone();}}
                 if !bounds.is_null(){spec["bounds"]=bounds.clone();}
                 if let Some(b)=&boundary{spec["boundary"]=json!(b.geometry);}
                 json!({"kind":"online","spec":spec})
-            } else if matches!(kind.as_str(), "mvt" | "osm") {
+            } else if matches!(kind.as_str(), "mvt" | "osm" | "poi") {
                 if kind == "mvt" && a["sourceUrl"].as_str().is_none() && a["connectionId"].as_str().is_none() {
                     return Err(workspace_error(
                         "DATA_PLAN_INVALID",
@@ -425,11 +442,13 @@ pub(crate) async fn execute(
                 }
                 let source = if kind == "mvt" {
                     json!({"type":"mvt","id":"agent-mvt","name":title,"urlTemplate":a["sourceUrl"].as_str().unwrap_or("https://connection.invalid/{z}/{x}/{y}.pbf"),"scheme":"xyz","layers":a.get("layers").cloned().unwrap_or(json!([]))})
+                } else if kind=="poi"{
+                    json!({"type":"poi","id":"agent-poi","name":title,"provider":a["provider"],"keyword":a["keyword"].as_str().unwrap_or(""),"category":a.get("category").cloned().unwrap_or(Value::Null)})
                 } else {
-                    json!({"type":"osm","id":"openstreetmap","name":title,"endpoint":url,"tags":a.get("tags").cloned().unwrap_or(json!([]))})
+                    json!({"type":"osm","id":"openstreetmap","name":title,"endpoint":url,"tags":a.get("tags").cloned().unwrap_or(json!([])),"requiredTags":a.get("requiredTags").cloned().unwrap_or(json!([])),"nameContains":a.get("nameContains").cloned().unwrap_or(Value::Null)})
                 };
                 let mut spec = json!({"source":source,"targetCrs":a["targetCrs"],"bounds":bounds,"zoomLevels":a.get("zoomLevels").cloned().unwrap_or(json!([])),"outputs":a.get("outputFormats").cloned().unwrap_or(json!(["geojson","gpkg"])),"allowPartial":a.get("allowPartial").cloned().unwrap_or(json!(false))});
-                if kind=="mvt"{if let Some(id)=a["connectionId"].as_str(){spec["connectionId"]=json!(id);}}
+                if matches!(kind.as_str(),"mvt"|"poi"){if let Some(id)=a["connectionId"].as_str(){spec["connectionId"]=json!(id);}}
                 if let Some(b) = &boundary {
                     spec["boundary"] = json!(b.geometry);
                 }
@@ -453,8 +472,9 @@ pub(crate) async fn execute(
             )?;
             let mut result = compact_data(&task);
             result["permission"] = json!(workspace.permission);
+            let previously_confirmed=crate::data_jobs::data_download_approval_status(app.clone(),app.state(),app.state(),conversation.into(),task.id.clone(),task.plan_hash.clone()).unwrap_or(false);
             result["requiresPlanConfirmation"] =
-                json!(matches!(task.status.as_str(),"pending"|"failed"|"cancelled"|"interrupted") && workspace.permission != crate::WorkspacePermission::FullAccess);
+                json!(matches!(task.status.as_str(),"pending"|"failed"|"cancelled"|"interrupted") && workspace.permission != crate::WorkspacePermission::FullAccess&&!previously_confirmed);
             result["bounds"] = bounds;
             Ok(result)
         }
@@ -551,14 +571,19 @@ fn assert_plan(app: &AppHandle, conversation: &str, id: &str) -> Result<(), AppE
         id,
     )
 }
+fn compact_dataset_metadata(value:&Value)->Value{
+    let mut result=value.clone();let mut detailed=false;
+    if let Some(datasets)=result.as_array_mut(){for dataset in datasets{if let Some(layers)=dataset.get_mut("sourceLayers").and_then(Value::as_array_mut){for layer in layers{if let Some(record)=layer.as_object_mut(){detailed|=record.remove("sourceCrs").is_some();}}}if detailed{dataset["sourceCrsDetailsInArtifact"]=json!(true);}}}result
+}
 fn compact_data(task: &crate::data_jobs::DataTask) -> Value {
+    let regional=if let crate::data_jobs::DataRequest::Online(spec)=&task.request{spec.regional.as_ref().map(|s|s.summary())}else{None};
     let manifest=task.manifest.as_ref().map(|m|{
         let files=m["assets"].as_array().or_else(||m["resources"].as_array()).cloned().unwrap_or_default();
         let fields=m["fields"].as_array().map(|v|v.iter().take(100).cloned().collect::<Vec<_>>());
         let encodings=m["fieldEncodings"].as_object().map(|v|v.iter().take(100).map(|(k,v)|(k.clone(),v.clone())).collect::<serde_json::Map<String,Value>>());
-        json!({"width":m["width"],"height":m["height"],"bandCount":m["bandCount"],"bands":m["bands"],"sourceTime":m["sourceTime"],"numericValuesPreserved":m["numericValuesPreserved"],"bounds":m["bounds"],"featureCount":m["featureCount"],"sourceFeatureCount":m["sourceFeatureCount"],"geometryTypes":m["geometryTypes"],"sourceLayer":m["sourceLayer"],"outputCrs":m["outputCrs"],"fields":fields,"fieldsTruncated":m["fields"].as_array().is_some_and(|v|v.len()>100),"fieldEncodings":encodings,"quality":m["quality"],"failureCount":m["failures"].as_array().map(Vec::len),"warnings":m["warnings"].as_array().map(|v|v.iter().take(10).cloned().collect::<Vec<_>>()).unwrap_or_default(),"dataTimestamp":m["dataTimestamp"],"fileCount":files.len(),"assets":files.iter().take(20).map(|f|json!({"kind":f["kind"],"bytes":f.get("bytes").or_else(||f.get("size")),"sha256":f["sha256"]})).collect::<Vec<_>>(),"assetsTruncated":files.len()>20})
+        json!({"datasets":compact_dataset_metadata(&m["datasets"]),"recovery":m["recovery"],"verification":m["verification"],"width":m["width"],"height":m["height"],"bandCount":m["bandCount"],"bands":m["bands"],"sourceTime":m["sourceTime"],"numericValuesPreserved":m["numericValuesPreserved"],"bounds":m["bounds"],"featureCount":m["featureCount"],"sourceFeatureCount":m["sourceFeatureCount"],"geometryTypes":m["geometryTypes"],"sourceLayer":m["sourceLayer"],"outputCrs":m["outputCrs"],"fields":fields,"fieldsTruncated":m["fields"].as_array().is_some_and(|v|v.len()>100),"fieldEncodings":encodings,"quality":m["quality"],"failureCount":m["failures"].as_array().map(Vec::len),"warnings":m["warnings"].as_array().map(|v|v.iter().take(10).cloned().collect::<Vec<_>>()).unwrap_or_default(),"dataTimestamp":m["dataTimestamp"],"fileCount":files.len(),"assets":files.iter().take(20).map(|f|json!({"kind":f["kind"],"bytes":f.get("bytes").or_else(||f.get("size")),"sha256":f["sha256"]})).collect::<Vec<_>>(),"assetsTruncated":files.len()>20})
     });
-    json!({"rasterSnapshot":if let crate::data_jobs::DataRequest::Raster(spec)=&task.request{json!(spec.prepared)}else{Value::Null},"nativePreviewSupported":task.kind!="raster","taskId":task.id,"kind":task.kind,"title":task.title,"status":task.status,"cleaned":task.cleaned,"planHash":task.plan_hash,"progress":task.progress,"error":task.error,"outputLocation":"当前工作区中的新目录","createdAt":task.created_at,"updatedAt":task.updated_at,"manifest":manifest})
+    json!({"regionalSource":regional,"rasterSnapshot":if let crate::data_jobs::DataRequest::Raster(spec)=&task.request{json!(spec.prepared)}else{Value::Null},"nativePreviewSupported":task.kind!="raster","taskId":task.id,"kind":task.kind,"title":task.title,"status":task.status,"cleaned":task.cleaned,"planHash":task.plan_hash,"progress":task.progress,"error":task.error,"outputLocation":"当前工作区中的新目录","createdAt":task.created_at,"updatedAt":task.updated_at,"manifest":manifest})
 }
 fn compact_plan(
     p: &geod_task_engine::ledger::StoredPlan,
@@ -796,4 +821,13 @@ async fn discover(app: &AppHandle, conversation: &str, query: &str) -> Result<Va
     Ok(
         json!({"skills":installed["skills"].as_array().into_iter().flatten().filter(|s|s["enabled"]==true).collect::<Vec<_>>(),"connectors":connectors,"registeredConnectors":installed["connectors"].as_array().into_iter().flatten().map(connector_registration).collect::<Vec<_>>(),"registeredApps":registered_apps,"desktopMapAvailable":false}),
     )
+}
+
+#[cfg(test)]mod regional_context_tests{
+    use super::*;
+    #[test]fn model_metadata_retains_counts_layers_and_provenance_without_repeated_crs_wkt(){
+        let original=json!([{"name":"roads","featureCount":123,"merge":{"duplicatesRemoved":7},"sourceLayers":[{"regionId":"a","layer":"roads","sourceCrs":"a long repeated WKT","selectedFeatureCount":130}]}]);
+        let result=compact_dataset_metadata(&original);
+        assert_eq!(result[0]["featureCount"],123);assert_eq!(result[0]["sourceLayers"][0]["selectedFeatureCount"],130);assert_eq!(result[0]["sourceLayers"][0]["layer"],"roads");assert_eq!(result[0]["merge"]["duplicatesRemoved"],7);assert!(result[0]["sourceLayers"][0].get("sourceCrs").is_none());assert_eq!(result[0]["sourceCrsDetailsInArtifact"],true);assert!(original[0]["sourceLayers"][0]["sourceCrs"].is_string());
+    }
 }

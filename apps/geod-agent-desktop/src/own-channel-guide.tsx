@@ -4,11 +4,11 @@ import {ChevronDown,ExternalLink,ShieldCheck} from './icons';
 import {t} from './i18n';
 import './own-channel-guide.css';
 
-export function OwnChannelGuide({onConfigure}:{onConfigure?:()=>void}){
+export function OwnChannelGuide({onConfigure,compact=false}:{onConfigure?:()=>void;compact?:boolean}){
  const [expanded,setExpanded]=useState(false);const id=useId();
- return <section className="own-channel-guide" aria-label={t('自有模型渠道')}>
-  <div className="own-channel-guide-heading"><ShieldCheck size={18}/><div><h3>{t('也可以使用自己的模型渠道')}</h3><p>{t('自有渠道不扣 GeoD Credits，模型费用由对应服务商结算。')}</p></div></div>
-  <div className="own-channel-guide-actions"><Button size="sm" variant="ghost" aria-expanded={expanded} aria-controls={id} onClick={()=>setExpanded(!expanded)}><ChevronDown size={14} className={expanded?'own-channel-guide-chevron-open':''}/>{expanded?t('收起教程'):t('查看配置教程')}</Button>{onConfigure&&<Button size="sm" variant="outline" onClick={onConfigure}><ExternalLink size={14}/>{t('打开模型与渠道')}</Button>}</div>
+ return <section className={compact?"own-channel-guide is-compact":"own-channel-guide"} aria-label={t('自有模型渠道')}>
+  {!compact && <div className="own-channel-guide-heading"><ShieldCheck size={18}/><div><h3>{t('也可以使用自己的模型渠道')}</h3><p>{t('自有渠道不扣 GeoD Credits，模型费用由对应服务商结算。')}</p></div></div>}
+  <div className="own-channel-guide-actions">{compact && <span>{t("自有渠道不扣 GeoD Credits，模型费用由对应服务商结算。")}</span>}<Button size="sm" variant="ghost" aria-expanded={expanded} aria-controls={id} onClick={()=>setExpanded(!expanded)}><ChevronDown size={14} className={expanded?'own-channel-guide-chevron-open':''}/>{expanded?t('收起教程'):t('查看配置教程')}</Button>{onConfigure&&<Button size="sm" variant="outline" onClick={onConfigure}><ExternalLink size={14}/>{t('打开模型与渠道')}</Button>}</div>
   <div id={id} hidden={!expanded} className="own-channel-guide-body">
    <ol>
     <li><strong>{t('准备 API Key')}</strong><p>{t('在你选择的模型服务商后台开通 API，并取得 API Key。网页版会员不一定包含 API 额度。')}</p></li>

@@ -1,0 +1,123 @@
+/* One navigation column in both modes. The history scrolls independently
+   from the fixed actions and account, even when the sidebar is a drawer. */
+.orca-shell .workspace.orca-workspace > .conversation-sidebar {
+  grid-area: 1 / 1; z-index: 13; display: flex; flex-direction: column;
+  position: relative; inset: auto; width: var(--dock-nav-width); min-width: 0; height: auto;
+  padding: var(--app-titlebar-height) 0 0; border: none; overflow: visible;
+  background: var(--app-frame); color: var(--worktree-sidebar-foreground);
+}
+.orca-workspace .geo-rail {
+  display: flex; flex-direction: column; gap: 2px; padding: 7px 9px 4px;
+  flex: 0 1 auto; min-height: 0; max-height: max(52%,calc(100% - 188px)); overflow-y: auto;
+  scrollbar-width: thin; overscroll-behavior: contain;
+}
+.orca-workspace .geo-rail [data-app-rail-item] {
+  color: inherit; position: relative; height: 33px; width: 100%; border-radius: 8px;
+  padding: 0 9px; justify-content: flex-start; gap: 11px; font: 450 13px/1.5 var(--app-font);
+  text-align: start; outline-offset: -2px;
+}
+.orca-workspace .geo-rail [data-app-rail-item][aria-current=page] { background: var(--app-selected); font-weight: 550; }
+.orca-workspace[data-sidebar-visible=true] .geo-rail [data-app-rail-item=conversation][aria-current] {
+  background: transparent; font-weight: 450;
+}
+.orca-workspace .geo-rail [data-app-rail-item]:is(:hover,[data-state=open]) { background: var(--app-hover); }
+.orca-workspace .geo-rail [data-app-rail-item]:focus-visible { outline: 2px solid var(--app-focus-line); box-shadow: none; }
+.orca-workspace .geo-rail [data-app-rail-item]:disabled { opacity: .45; pointer-events: none; }
+.orca-workspace .geo-rail [data-app-rail-item] svg { flex:none; width: 16px; height: 16px; stroke-width: 1.75; }
+.orca-workspace .geo-rail .rail-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.orca-workspace .geo-rail kbd { margin-left: auto; flex: none; font: 11px var(--app-font); color: var(--muted-foreground); }
+.orca-workspace .geo-rail .rail-alert { position: absolute; top: 7px; right: 8px; width: 6px; height: 6px; background: var(--app-warning); border-radius: 50%; }
+.orca-workspace .geo-sidebar-footer {
+  flex: none; display: flex; align-items: center; gap: 5px; padding: 7px 10px 9px;
+}
+.orca-workspace .geo-sidebar-footer .conversation-account { flex: 1; min-width: 0; padding: 0; }
+.orca-workspace .geo-sidebar-footer .conversation-account-trigger { padding: 6px; }
+.orca-workspace .geo-sidebar-footer .conversation-account-trigger :is(small,strong) {
+  max-width: 100%; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+}
+.orca-workspace .geo-sidebar-footer .conversation-account-trigger small { font-size: 11.5px; color: var(--muted-foreground); }
+.orca-workspace .geo-sidebar-footer .conversation-account-trigger > svg { display: none; }
+.orca-workspace .geo-sidebar-footer [data-app-rail-item] { color: var(--muted-foreground); width: 30px; height: 30px; flex: none; }
+.orca-workspace .geo-sidebar-list {
+  display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0;
+}
+.orca-workspace[data-sidebar-visible=false] .geo-sidebar-list { display: none; }
+.orca-workspace[data-sidebar-visible=false] .geo-rail {
+  align-items: center; padding: 4px 0; flex: 1; gap: 5px; max-height: none;
+}
+.orca-workspace[data-sidebar-visible=false] .geo-rail [data-app-rail-item] {
+  padding: 0; width: 32px; height: 32px; justify-content: center;
+}
+.orca-workspace[data-sidebar-visible=false] .geo-rail .rail-alert { top: 4px; right: 4px; }
+.orca-workspace[data-sidebar-visible=false] .geo-sidebar-footer { flex-direction: column-reverse; padding: 6px 0 10px; gap: 8px; }
+.orca-workspace[data-sidebar-visible=false] .conversation-account-trigger { padding: 2px; width: 30px; height: 30px; border-radius: 50%; }
+.orca-workspace[data-sidebar-visible=false] .conversation-account-trigger > :first-child { width: 26px; height: 26px; flex: none; }
+.orca-workspace[data-sidebar-visible=false] .conversation-account-trigger > :not(:first-child) { display: none; }
+.orca-workspace .geo-sidebar-list .conversation-list { padding: 0 9px 8px; scrollbar-width: none; overscroll-behavior: contain; }
+.orca-workspace .geo-sidebar-list .workspace-list-heading {
+  flex: none; display: flex; align-items: center; justify-content: flex-start; gap: 7px;
+  margin: 7px 11px 1px 16px; padding: 0; height: 32px; color: var(--muted-foreground);
+}
+.orca-workspace .geo-sidebar-list .workspace-list-heading > span { color: inherit; font-size: 12px; font-weight: 500; }
+.orca-workspace .geo-sidebar-list .workspace-list-heading .workspace-count { font-size: 11px; font-variant-numeric: tabular-nums; }
+.orca-workspace .geo-sidebar-list .workspace-list-heading > button { margin-left: auto; width: 27px; height: 27px; }
+.orca-workspace .geo-sidebar-list .workspace-group { margin: 0 0 6px; }
+.orca-workspace .geo-sidebar-list .workspace-group-title { padding: 0 2px 0 4px; gap: 0; height: 32px; }
+.orca-workspace .geo-sidebar-list .workspace-collapse {
+  min-width: 0; padding: 4px; gap: 10px; font-size: 13px; font-weight: 500; border-radius: 6px;
+}
+.orca-workspace .geo-sidebar-list .workspace-collapse svg { width: 16px; height: 16px; }
+.orca-workspace .geo-sidebar-list .workspace-collapse em { display: none; }
+.orca-workspace .geo-sidebar-list :is(.workspace-more,.workspace-add) { height: 25px; width: 25px; color: var(--app-soft-text); }
+.orca-workspace .geo-sidebar-list .workspace-more { opacity: 0; }
+.orca-workspace .geo-sidebar-list .workspace-group-title:is(:hover,:focus-within) .workspace-more,
+.orca-workspace .geo-sidebar-list .workspace-more[aria-expanded=true] { opacity: 1; }
+.orca-workspace .geo-sidebar-list .conversation-row { margin: 1px 0; border-radius: 8px; }
+.orca-workspace .geo-sidebar-list .conversation-item {
+  font-size: 13px; font-weight: 400; line-height: 19px; gap: 6px;
+  border-radius: 8px; min-height: 32px; padding: 6px 8px 6px 34px;
+}
+.orca-workspace .geo-sidebar-list .conversation-item > :is(svg,.conversation-unread-dot) { position: absolute; left: 10px; }
+.orca-workspace .geo-sidebar-list .conversation-item > .conversation-unread-dot { left: 13px; width: 6px; }
+.orca-workspace .geo-sidebar-list .conversation-item time { font-size: 11px; color: var(--muted-foreground); }
+.orca-workspace .geo-sidebar-list .conversation-item.active { background: var(--app-selected); font-weight: 500; }
+.orca-workspace .geo-sidebar-list .conversation-item .conversation-title { min-width: 0; }
+.orca-workspace .geo-sidebar-list .conversation-item .conversation-running-spinner { color: var(--app-soft-text); }
+.orca-workspace .geo-tab-unread { flex: none; border-radius: 50%; width: 6px; height: 6px; background-color: var(--app-blue); }
+.orca-workspace .geo-sidebar-seam {
+  position: absolute; z-index: 16; left: var(--dock-nav-width); width: 9px;
+  top: var(--app-titlebar-height); bottom: 0; transform: translateX(-50%); touch-action: none;
+  cursor: col-resize;
+}
+.orca-workspace .geo-sidebar-seam:focus-visible { outline: 1px solid var(--app-focus-line); outline-offset: -4px; }
+.orca-shell .workspace.orca-workspace[data-sidebar-expanded="true"] > .conversation-sidebar {
+  position: absolute; top: 0; bottom: 0; left: 0; width: 268px; z-index: 22;
+  border-right: 1px solid var(--app-line); box-shadow: 5px 0 18px var(--app-shadow);
+}
+.orca-shell .orca-workspace .workspace-nav-scrim {
+  display: block; position: absolute; inset: 0; z-index: 21; background: #0004; padding: 0; border: 0; border-radius: 0;
+}
+.orca-shell .dock-status {
+  display: flex; align-items: center; padding: 0 7px; gap: 3px; flex: 0 0 25px;
+  user-select: none; min-width: 0; font-size: 11px; color: var(--muted-foreground);
+}
+.orca-shell .dock-status > span { flex: 1; }
+.orca-shell .dock-status > :is(button,small) {
+  display: inline-flex; align-items: center; gap: 5px; padding: 0 7px; font: inherit; height: 21px;
+  max-width: 35%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 5px;
+}
+.orca-shell .dock-status > button:hover { background: var(--app-hover); color: var(--foreground); }
+.orca-shell .dock-status svg { width: 13px; height: 13px; stroke-width: 1.75; flex: none; }
+@media (max-height: 575px) {
+  .orca-workspace[data-sidebar-visible=true] .geo-rail { gap: 1px; max-height: max(52%,calc(100% - 146px)); padding-block: 3px; }
+  .orca-workspace[data-sidebar-visible=true] .geo-rail [data-app-rail-item] { height: 29px; flex-shrink: 0; }
+  .orca-workspace .geo-sidebar-footer { padding-block: 4px; }
+  .orca-workspace .geo-sidebar-list .workspace-list-heading { margin-top: 3px; }
+}
+
+.rail-more-row { display: flex; align-items:center; gap: 3px; }
+.rail-more-row > :first-child { flex:1; }
+.rail-more-row .rail-pin { justify-content:center; width:31px; }
+.orca-shell .dock-status { overflow-x: auto; scrollbar-width: thin; }
+.orca-shell .dock-status button { flex:none; }
+.orca-shell .dock-status button span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

@@ -58,7 +58,7 @@ export function CreditUsageHistory({refreshKey,onUnavailable}:{refreshKey:Paymen
       <Button className="credit-history-export" variant="outline" size="sm" disabled={exporting||loading||!page?.totalCount} onClick={()=>void exportRecords()}>{exporting?<Loader2 size={14} className="animate-spin"/>:<Download size={14}/>} {t('导出 CSV')}</Button>
     </div>
     <p className="payment-caption credit-history-scope">{t(kind==='usage'?'仅列出此钱包的模型费用，不包含自带 Key。':'预留金额会在用量核验后结算，未确认用量不会直接扣费。')}</p>
-    <div className="credit-history-navigation"><span role="status">{page?.totalCount?t('第 {0}–{1} 条，共 {2} 条',{0:start,1:end,2:page.totalCount}):t('暂无记录')}</span>
+    <div className="credit-history-navigation"><span role="status">{!page?t('未知'):page.totalCount?t('第 {0}–{1} 条，共 {2} 条',{0:start,1:end,2:page.totalCount}):t('暂无记录')}</span>
       <div><Button variant="ghost" size="icon" aria-label={t('上一页用量')} disabled={loading||navigation.index===0} onClick={()=>void load(navigation.cursors[navigation.index-1],navigation.index-1,navigation.cursors)}><ChevronLeft size={16}/></Button>
       <Button variant="ghost" size="icon" aria-label={t('下一页用量')} disabled={loading||!page?.nextCursor} onClick={()=>{if(page?.nextCursor)void load(page.nextCursor,navigation.index+1,[...navigation.cursors.slice(0,navigation.index+1),page.nextCursor]);}}><ChevronRight size={16}/></Button></div>
     </div>
@@ -67,7 +67,7 @@ export function CreditUsageHistory({refreshKey,onUnavailable}:{refreshKey:Paymen
       !page?.items.length?<p className="payment-empty">{t('所选范围内暂无用量记录')}</p>:<div className="credit-history-rows">{page.items.map(item=>{
         const charge='chargeNanoCny' in item?item:null;
         return <section className="payment-usage-row" key={item.generationId} data-charge-id={charge?item.generationId:undefined} data-reservation-id={charge?undefined:item.generationId}>
-          <div className="payment-order-heading"><strong>{item.model??t('模型待核对')}</strong><b>{preciseCredit(charge?charge.chargeNanoCny:('maximumNanoCny' in item?item.maximumNanoCny:'0'))}</b></div>
+          <div className="payment-order-heading"><strong>{item.model??t('模型待核对')}</strong><b>{charge?preciseCredit(charge.chargeNanoCny):'maximumNanoCny' in item?t('预留上限 {0}',{0:preciseCredit(item.maximumNanoCny)}):t('未知')}</b></div>
           <div className="payment-order-meta"><time dateTime={new Date(item.createdAt).toISOString()}>{date(item.createdAt)}</time><span>{t(charge?'已结算':'待结算')}</span></div>
           <details className="payment-usage-details"><summary>{t('计费明细')}</summary>{charge&&<ChargeDetails charge={charge}/>}<code className="payment-generation-id">{item.generationId}</code></details>
         </section>;

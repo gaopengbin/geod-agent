@@ -1,3 +1,4 @@
+import {submitComposer} from "./native-composer.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
@@ -81,7 +82,7 @@ try {
 
   const status = await evaluate("window.__TAURI_INTERNALS__.invoke('auth_status')");
   assert.equal(status.state, "connected", "Existing GeoD desktop credential must already be connected");
-  await waitFor(() => evaluate("!!document.querySelector('.agent-composer textarea')"), "composer");
+  await waitFor(() => evaluate("!!document.querySelector('[data-native-chat-prompt-editor]')"), "composer");
   if (mode === "results") {
     await evaluate("document.querySelector('[aria-label=\"展开成果页\"]')?.click()");
     await waitFor(() => evaluate("!![...document.querySelectorAll('.history-item')].find(item => item.innerText.includes('4db30bd9'))"), "approved Z18 job in history");
@@ -98,10 +99,9 @@ try {
     console.log(JSON.stringify({ auth: status.state, flow: "approved Z18 job → inspected manifest → OSM map overlay", missingTiles: 0, screenshot: screenshot ? "saved" : "none" }));
   } else {
   const before = await evaluate("window.__TAURI_INTERNALS__.invoke('agent_usage')");
-  const oldCount = await evaluate("document.querySelectorAll('.conversation-item').length");
-  await evaluate("document.querySelector('.conversation-sidebar-head button').click()");
-  await waitFor(() => evaluate(`document.querySelectorAll('.conversation-item').length > ${oldCount}`), "new conversation");
-  await evaluate(`(() => { const field = document.querySelector('.agent-composer textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, ${JSON.stringify(prompt)}); field.dispatchEvent(new Event('input', { bubbles: true })); field.form.requestSubmit(); })()`);
+  await evaluate("document.querySelector('[data-app-rail-item=new]').click()");
+  await waitFor(() => evaluate("!!document.querySelector('.agent-start [data-native-chat-prompt-editor][contenteditable=true]')?.getClientRects().length"), "new conversation");
+  await submitComposer(evaluate,prompt);
   const result = await waitFor(async () => {
     const value = await evaluate("({ error: document.querySelector('.agent-error')?.innerText || document.querySelector('.error-box')?.innerText || null, tools: [...document.querySelectorAll('.agent-message.tool')].map(item => item.innerText), answer: [...document.querySelectorAll('.agent-message.assistant')].at(-1)?.innerText || null, busy: !!document.querySelector('.agent-thinking'), plan: !!document.querySelector('.agent-plan-ready'), results: !document.querySelector('#agent-results')?.hidden, planSummary: document.querySelector('.summary-card')?.innerText || '' })");
     if (value.error) throw new Error(`Native conversation error: ${value.error}`);

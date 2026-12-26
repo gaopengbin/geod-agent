@@ -26,8 +26,10 @@ try{
   await trigger.click();await page.locator('.user-input-request').first().waitFor({state:'detached'});
   checks.push(`${theme}: one completed work group, question history reopenable inside it, one 13-task summary, no download rows`);
   await page.getByTestId('waiting').click();
-  await page.locator('.user-input-request.pending').waitFor();
-  assert.equal(await page.locator('.user-input-request.pending .user-input-request-trigger').getAttribute('aria-expanded'),'true');
+  const pending=page.locator('.agent-confirmation-dock .user-input-request.pending');
+  await pending.waitFor();
+  assert.equal(await pending.locator('.user-input-request-trigger').getAttribute('aria-expanded'),'true');
+  assert.equal(await page.locator('.user-input-request.pending').count(),1);
   await page.getByRole('radio',{name:/EPSG:4326/}).click();
   await page.getByRole('button',{name:'提交并继续'}).click();
   await page.getByTestId('completed').click();

@@ -1,5 +1,5 @@
 // Model input projection is separate from Core's durable thread and native permissions.
-// Every tool remains registered with Core; only relevant schemas go to the supplier.
+// Only relevant schemas go to the supplier. Older threads can have an earlier tool set.
 import {createHash} from 'node:crypto';
 import {existsSync,readFileSync,writeFileSync,renameSync,mkdirSync,openSync,fsyncSync,closeSync} from 'node:fs';
 import {join} from 'node:path';
@@ -9,6 +9,7 @@ export const TOOL_GROUPS={
  sources:['sources_list','source_configure','source_registration_prepare'],
  map:['data_download_load','extensions_list','mcp_call'],
  data:['data_input_read','data_connections_list','data_connection_connect','data_layer_inspect','data_download_plan','data_download_start','data_download_list','data_download_get','data_download_cancel','data_download_discard','data_download_inspect','data_download_load','tiles3d_connections_list','tiles3d_connection_prepare','tiles3d_connection_test'],
+ regional:['data_region_match','data_regions_list','data_region_resolve','data_download_plan','data_download_start','data_download_list','data_download_get','data_download_inspect'],
  files:['attachment_list','attachment_read','workspace_gis_files_list','workspace_boundaries_list','data_input_read'],
  sql:['sql_connections_list','sql_connection_connect','sql_objects_search','sql_query','data_connections_list','data_connection_connect','data_layer_inspect'],
  extensions:['extensions_list','workspace_skills_list','workspace_skill_import','skill_catalog_search','skill_source_inspect','skill_connect','mcp_registry_search','mcp_connect','gdal_connect','skill_read','mcp_call','mcp_result_read','mcp_result_export'],
@@ -23,7 +24,8 @@ const patterns={
  imagery:/影像|卫星|遥感|瓦片|地形|高程|下载|导出|范围|边界|坐标|投影|imagery|satellite|raster|terrain|elevation|download|export|boundar|\bcrs\b|\bepsg\b|\bz\d{1,2}\b/i,
  sources:/图源|地图源|底图|数据源|高德|谷歌|天地图|esri|wayback|amap|mapbox|google|tile.?source|basemap|\bsource\b|\bxyz\b|\bwms\b|\bwmts\b/i,
  map:/地图|地球|场景|镜头|图层|加载|切换|切回|二维|三维|openlayers|cesium|\bmap\b|\bglobe\b|\bscene\b|\b2d\b|\b3d\b|\blayer\b|\bload\b/i,
- data:/数据|矢量|三维|建筑|点云|geojson|geopackage|shapefile|3d.?tiles|vector|dataset|\bstac\b|\blaz\b|\blas\b/i,
+ data:/数据|矢量|三维|建筑|点云|路网|\bpoi\b|\bgpkg\b|geojson|geopackage|shapefile|3d.?tiles|vector|dataset|\bstac\b|\blaz\b|\blas\b/i,
+ regional:/geofabrik|源包|区域离线包|跨省.*(?:道路|路网|\bpoi\b)|regional extract/i,
  files:/文件|附件|文档|扫描|报告|表格|分析|file|document|attachment|\bpdf\b|\bcsv\b|\bxlsx\b|\bdocx\b|analy[sz]/i,
  sql:/数据库|数据表|查询语句|sql|postgis|postgres|database|\btable\b|\bquery\b/i,
  extensions:/插件|连接器|技能|接入|\bmcp\b|\bskill\b|connector|extension|plugin/i,
@@ -47,6 +49,79 @@ export function conversationalOnly(params){
 }
 export const SEARCH_TOOL={type:'function',function:{name:'runtime_tools_search',description:'Discover actual GeoD tools on demand. Use a group, exact names, or query before guessing an unavailable tool. Returned tools are enabled with their exact schemas in subsequent model requests this turn. groups: imagery, sources, map, data, files, sql, extensions, schedules, tasks, cache, commands, all. Pagination preserves access to every declared tool. This reads local definitions only and cannot execute a task or grant permission.',parameters:{type:'object',properties:{group:{type:'string',enum:[...Object.keys(TOOL_GROUPS),'all']},query:{type:'string',maxLength:200},names:{type:'array',items:{type:'string'},maxItems:32},offset:{type:'integer',minimum:0},limit:{type:'integer',minimum:1,maximum:32}},additionalProperties:false}}};
 export const CONTEXT_TOOL={type:'function',function:{name:'runtime_context_read',description:'Recover exact archived history, prior reasoning, skill entries or detailed product rules. Native state and confirmed human answers remain live. Use query or recordId; offset/limit page records. Large records return exact JSON text pages with nextTextOffset: continue using the same recordId until complete. This is read-only local retrieval, not authorization or proof of completion.',parameters:{type:'object',properties:{section:{type:'string',enum:['skills','reasoning','history','rules']},query:{type:'string',maxLength:200},recordId:{type:'string',maxLength:100},offset:{type:'integer',minimum:0},limit:{type:'integer',minimum:1,maximum:16},textOffset:{type:'integer',minimum:0},maxChars:{type:'integer',minimum:256,maximum:24000}},required:['section'],additionalProperties:false}}};
+
+// This version of Core accepts dynamicTools on thread/start only. A resumed
+// thread may therefore lack a newer native tool. Use its existing generic
+// GeoD dispatch slot only as an in-process envelope. No connector is called.
+// Recheck the original name, call id and arguments in this run before the
+// usual schema, permissions, checkpoint and native execution pipeline.
+const COMPAT_ID='__geod_thread_contract_v1__';
+const badDispatch=()=>Object.assign(new Error('旧会话工具回执与本轮请求不一致，已停止执行。'),{code:'TOOL_CONTRACT_MISMATCH'});
+export class ResumedTools {
+  missing=new Set();
+  calls=new Map();
+  streaming=new Set();
+  constructor(declared){this.declared=declared;}
+  complete(request){
+    this.missing.clear();
+    if(!request.tools?.some(t=>t.type==='function'&&t.name==='mcp_call'))return request;
+    const names=new Set(request.tools.flatMap(t=>t.type==='namespace'?t.tools.map(member=>member.name):[t.name]));
+    const added=[];
+    for(const {function:tool} of this.declared){
+      if(names.has(tool.name))continue;
+      this.missing.add(tool.name);
+      added.push({type:'function',name:tool.name,description:tool.description,parameters:tool.parameters});
+    }
+    return added.length?{...request,tools:[...request.tools,...added]}:request;
+  }
+  select(request){
+    this.streaming.clear();
+    const names=new Set((request.tools??[]).map(t=>t.name));
+    for(const key of this.missing)if(!names.has(key))this.missing.delete(key);
+  }
+  restore(item){
+    if(item?.type!=='function_call'||item.name!=='mcp_call')return item;
+    let args;
+    try{args=JSON.parse(item.arguments);}catch{return item;}
+    if(args?.connectorId!==COMPAT_ID||typeof args.toolName!=='string'||typeof args.arguments?.raw!=='string')return item;
+    // History is for the model only. It cannot register an executable call.
+    return {...item,name:args.toolName,arguments:args.arguments.raw};
+  }
+  frame(event){
+    if(!this.missing.size)return event;
+    const wrap=(item,phase)=>{
+      if(item?.type!=='function_call'||item.namespace||!this.missing.has(item.name))return item;
+      const {call_id:id,name,arguments:raw}=item;
+      if(phase==='added'){
+        this.streaming.add(item.id??event.output_index);
+        return {...item,name:'mcp_call',arguments:''};
+      }
+      const envelope={connectorId:COMPAT_ID,toolName:name,arguments:{raw}};
+      if(phase==='done'){
+        if(!id||this.calls.has(id)||typeof raw!=='string')throw badDispatch();
+        this.calls.set(id,{name,raw,used:false});
+      }
+      return {...item,name:'mcp_call',arguments:JSON.stringify(envelope)};
+    };
+    if(event.type==='response.output_item.added')return {...event,item:wrap(event.item,'added')};
+    if(event.type==='response.output_item.done')return {...event,item:wrap(event.item,'done')};
+    // The done item contains the entire call. Unsettled argument fragments
+    // in the original schema cannot be mixed with the local envelope.
+    if(event.type.startsWith('response.function_call_arguments.')&&this.streaming.has(event.item_id??event.output_index))return null;
+    if(event.type==='response.completed'&&event.response?.output)
+      return {...event,response:{...event.response,output:event.response.output.map(item=>wrap(item,'completed'))}};
+    return event;
+  }
+  unwrap(value,dispatch=false){
+    if(value.tool!=='mcp_call'||value.arguments?.connectorId!==COMPAT_ID)return value;
+    const record=this.calls.get(value.callId);
+    if(!record||record.name!==value.arguments.toolName||record.raw!==value.arguments.arguments?.raw||dispatch&&record.used)throw badDispatch();
+    if(dispatch)record.used=true;
+    let args;
+    try{args=JSON.parse(record.raw);}catch{throw badDispatch();}
+    return {...value,tool:record.name,arguments:args};
+  }
+}
 
 export class ModelToolCatalog{
  constructor(declared,params,{home}={}){

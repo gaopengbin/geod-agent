@@ -11,6 +11,26 @@
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
+  /* Orca pill/rail utilities (MIT, see orca/LICENSE). Colors resolve per panel. */
+  --spacing-pill: var(--pill-height);
+  --color-accent: var(--app-hover);
+  --color-accent-foreground: var(--foreground);
+  --color-ring: var(--app-focus-line);
+  --color-worktree-sidebar: var(--worktree-sidebar);
+  --color-worktree-sidebar-foreground: var(--worktree-sidebar-foreground);
+  --color-worktree-sidebar-accent: var(--worktree-sidebar-accent);
+  --color-popover: var(--app-surface);
+  --color-popover-foreground: var(--foreground);
+  --color-secondary: var(--muted);
+  --color-chat-composer-border: var(--border);
+  --color-chat-foreground-faint: var(--muted-foreground);
+  --color-pill-bg: var(--tab-inactive, transparent);
+  --color-pill-hover-bg: color-mix(in srgb, var(--foreground) var(--pill-hover-mix), var(--tab-inactive, transparent));
+  --color-pill-active-bg: var(--tab-active);
+  --color-pill-active-bg-unfocused-group: color-mix(in srgb, var(--tab-active) var(--pill-active-unfocused-mix), var(--strip-bg-unfocused-group));
+  --color-pill-active-fg-unfocused-group: color-mix(in srgb, var(--foreground) 82%, transparent);
+  --color-tab-active-foreground: var(--tab-active-foreground, var(--foreground));
+  --color-tab-inactive-foreground: var(--tab-inactive-foreground, var(--muted-foreground));
 }
 
 

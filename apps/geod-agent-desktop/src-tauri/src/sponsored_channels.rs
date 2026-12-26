@@ -30,7 +30,7 @@ fn error(code:&'static str,message:&str)->services::ServiceError{services::Servi
 fn storage(_:rusqlite::Error)->services::ServiceError{error("AI_CHANNEL_STORAGE","模型配置记录不可用")}
 fn valid_text(value:&str,max:usize)->bool{!value.trim().is_empty()&&value.len()<=max&&!value.chars().any(char::is_control)}
 fn decode(value:Value)->Result<Catalogue,services::ServiceError>{
-    let catalogue:Catalogue=serde_json::from_value(value).map_err(|_|error("SPONSOR_CATALOG_INVALID","赞助渠道目录格式无效"))?;
+    let mut catalogue:Catalogue=serde_json::from_value(value).map_err(|_|error("SPONSOR_CATALOG_INVALID","赞助渠道目录格式无效"))?;
     if catalogue.sponsors.len()>20{return Err(error("SPONSOR_CATALOG_INVALID","赞助渠道目录格式无效"));}
     let mut ids=std::collections::BTreeSet::new();
     for sponsor in &catalogue.sponsors {
@@ -56,13 +56,18 @@ fn decode(value:Value)->Result<Catalogue,services::ServiceError>{
             Some(_)=>return Err(error("SPONSOR_CATALOG_INVALID","赞助预算周期格式无效")),
         }
     }
+    // Apply the same policy to fresh responses and old offline caches. A
+    // temporarily disabled sponsor is still listed unless explicitly retired.
+    catalogue.sponsors.retain(|sponsor| {
+        !crate::channel_retirement::retired(&format!("sponsor:{}", sponsor.id))
+    });
     Ok(catalogue)
 }
 pub(crate) fn cached(db:&Connection,owner:&str)->Result<(Vec<Value>,Option<String>),services::ServiceError>{
     let row:Option<(String,String)>=db.query_row("SELECT body,updated_at FROM sponsored_catalog WHERE owner=?",[owner],|row|Ok((row.get(0)?,row.get(1)?))).optional().map_err(storage)?;
     let Some((body,updated))=row else{return Ok((vec![],None));};
     let catalogue=decode(serde_json::from_str(&body).map_err(|_|error("SPONSOR_CATALOG_INVALID","赞助渠道缓存不可读"))?)?;
-    Ok((catalogue.sponsors.into_iter().map(|sponsor|serde_json::to_value(sponsor).unwrap()).collect(),Some(updated)))
+    Ok((catalogue.sponsors.into_iter().map(|sponsor| serde_json::to_value(sponsor).unwrap()).collect(), Some(updated)))
 }
 pub(crate) fn resolve(db:&Connection,owner:&str,id:&str,model_id:&str)->Result<RouteSnapshot,services::ServiceError>{
     let (sponsors,_)=cached(db,owner)?;
@@ -102,6 +107,42 @@ pub(crate) fn ai_sponsor_open_website(app:AppHandle,id:String)->Result<Value,ser
 mod tests {
     use super::*;
     fn catalogue()->Value{json!({"sponsors":[{"id":"qa","name":"QA Sponsor","description":"Actual test channel","website":null,"revision":"a".repeat(64),"enabled":true,"billingScope":"sponsored","models":[{"id":"qa-model","name":"QA Model","contextWindow":16000,"maxOutputTokens":512,"thinking":null,"inputModalities":["text"]}],"usage":{"quotaEnforced":false,"limitTokens":null,"remainingTokens":null,"committedTokens":1,"reservedTokens":0,"pendingReconcile":0,"totalLimitTokens":null}}]})}
+    #[test]
+    fn retired_campaign_is_absent_from_refresh_and_legacy_cache() {
+        let id = crate::channel_retirement::LUNA_CHANNEL.strip_prefix("sponsor:").unwrap();
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE sponsored_catalog(owner TEXT PRIMARY KEY,body TEXT,updated_at TEXT)").unwrap();
+
+        // Older catalogues can still advertise the retired campaign as enabled.
+        for enabled in [true, false] {
+            let mut old = catalogue();
+            old["sponsors"][0]["id"] = json!(id);
+            old["sponsors"][0]["enabled"] = json!(enabled);
+            assert!(decode(old.clone()).unwrap().sponsors.is_empty());
+            db.execute("INSERT OR REPLACE INTO sponsored_catalog VALUES('alice',?,'old')", [old.to_string()]).unwrap();
+            let (visible, updated) = cached(&db, "alice").unwrap();
+            assert!(visible.is_empty());
+            assert_eq!(updated.as_deref(), Some("old"));
+            assert_eq!(resolve(&db, "alice", id, "qa-model").err().unwrap().code, "SPONSOR_UNAVAILABLE");
+        }
+    }
+
+    #[test]
+    fn retirement_keeps_other_campaigns_even_with_the_same_model() {
+        let mut data = catalogue();
+        let mut retired = data["sponsors"][0].clone();
+        retired["id"] = json!(crate::channel_retirement::LUNA_CHANNEL.strip_prefix("sponsor:").unwrap());
+        let mut paused = data["sponsors"][0].clone();
+        paused["id"] = json!("paused");
+        paused["enabled"] = json!(false);
+        data["sponsors"].as_array_mut().unwrap().extend([retired, paused]);
+        let visible = decode(data).unwrap().sponsors;
+        assert_eq!(visible.len(), 2);
+        assert_eq!(visible[0].id, "qa");
+        assert_eq!(visible[0].usage.committed_tokens, 1);
+        assert_eq!(visible[1].id, "paused");
+        assert!(!visible[1].enabled);
+    }
     #[test]
     fn public_metadata_has_no_keys_and_cached_routes_are_account_owned(){
         assert!(decode(catalogue()).is_ok());let mut invalid=catalogue();invalid["sponsors"][0]["apiKey"]=json!("private");assert!(decode(invalid).is_err());

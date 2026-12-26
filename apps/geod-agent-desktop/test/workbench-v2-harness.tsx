@@ -37,7 +37,7 @@ const messages: DisplayMessage[] = [
 function Harness() {
   const [dark,setDark]=useState(true);
   const [page,setPage]=useState<"conversation"|"sources"|"extensions">("conversation");
-  const [tasksOpen,setTasksOpen]=useState(true);
+  const [tasksOpen,setTasksOpen]=useState(false);
   const [tasks,setTasks]=useState(()=>fixtures(8));
   const [selected,setSelected]=useState("ui-plan-0");
   const [input,setInput]=useState("");

@@ -3,6 +3,7 @@ import { Button } from "@/components/motion/button/base";
 import { Globe2, Moon, Network, Sun } from "./icons";
 import { t, useLocale } from "./i18n";
 import "./login-screen.css";
+import geodSymbol from "./brand/geod.svg?no-inline";
 
 /** A dedicated account entry surface; authentication controls come from the real flow. */
 export function LoginScreen({ children, inert, theme, onNetwork, onLanguage, onTheme }: {
@@ -16,7 +17,7 @@ export function LoginScreen({ children, inert, theme, onNetwork, onLanguage, onT
   useLocale();
   return <main className="login-screen" inert={inert} aria-labelledby="login-heading">
     <section className="login-content">
-      <img className="login-symbol" src="/geod-agent-symbol-blue-violet.png" alt="" width={56} height={56}/>
+      <img className="login-symbol" src={geodSymbol} alt="" width={56} height={56}/>
       <h1 id="login-heading">{t("欢迎使用 GeoD Agent")}</h1>
       <p className="login-summary">{t("用自然语言，获取你需要的地理数据。")}</p>
       <div className="login-controls">{children}</div>

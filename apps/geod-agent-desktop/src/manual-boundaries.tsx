@@ -74,12 +74,14 @@ export function ManualBoundaries({ map, conversationId, theme, planBoundary }: {
   useEffect(() => {
     if (mode === "idle") return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+      const pane=map.getTargetElement()?.closest('[data-geo-pane]')
+      if (event.defaultPrevented || event.isComposing || pane?.matches('[inert],[data-unfocused-split-group]')) return
+      if (event.target instanceof Element && event.target.closest('input,textarea,[contenteditable=true],[role=dialog]')) return;
       if (event.key === "Escape") { drawRef.current?.abortDrawing(); setMode(hasDraft ? "edit" : "idle"); }
       if (mode === "polygon" && (event.key === "Backspace" || event.key === "Delete")) { event.preventDefault(); drawRef.current?.removeLastPoint(); }
     };
     window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);
-  }, [mode, hasDraft]);
+  }, [mode, hasDraft, map]);
 
   function store(items: BoundaryBookmark[]) { writeBoundaryBookmarks(localStateStore, conversationId, items); bookmarksRef.current = items; setBookmarks(items); }
   async function perform(action: () => Promise<void>) {

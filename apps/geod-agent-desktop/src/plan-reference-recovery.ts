@@ -19,7 +19,7 @@ export function recoveryFailure(cause: unknown, count: number): PlanRecoveryProb
 export async function loadHistoryWorkspace<T extends {directory:string}>(getWorkspace:()=>Promise<T>,claim:(ids:string[])=>Promise<PlanClaimReport>,requested:string[],savedDirectory?:string):Promise<{workspace:T;claim:PlanClaimReport}> {
   const workspace=await getWorkspace();
   const pathKey=(path:string)=>path.replace(/^\\\\\?\\/,'').replaceAll('\\','/').replace(/\/$/,'').toLowerCase();
-  if(!requested.length&&savedDirectory&&pathKey(savedDirectory)!==pathKey(workspace.directory))throw {code:'WORKSPACE_NOT_BOUND'};
+  if(savedDirectory&&pathKey(savedDirectory)!==pathKey(workspace.directory))throw {code:'WORKSPACE_NOT_BOUND'};
   // Return the workspace only after ownership checks; callers must never save a fallback path on failure.
   const report=requested.length?await claim(requested):{bound:[],rejected:[]};
   return {workspace,claim:report};

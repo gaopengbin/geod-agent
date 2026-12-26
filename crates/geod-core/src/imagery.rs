@@ -448,17 +448,13 @@ impl TileCache {
                 "Encoded tile exceeds 16 MiB",
             ));
         }
-        let temporary = self.root.join(format!(".tile-{}.tmp", Uuid::new_v4()));
-        let mut file = File::create(&temporary).map_err(io_error)?;
+        let root=fs::canonicalize(&self.root).map_err(|_|cache_write_error("瓦片缓存目录不可用，请检查缓存盘连接和写入权限；已有下载已保留"))?;
+        let temporary = tempfile::NamedTempFile::new_in(&root).map_err(|_|cache_write_error("无法创建瓦片缓存临时文件，请检查缓存盘空间和写入权限；已有下载已保留"))?;
+        let mut file = temporary.as_file();
         use std::io::Write as _;
-        file.write_all(&bytes).map_err(io_error)?;
-        file.sync_all().map_err(io_error)?;
-        drop(file);
-        let target = self.path(z, x, y);
-        if target.exists() {
-            fs::remove_file(&target).map_err(io_error)?;
-        }
-        fs::rename(&temporary, target).map_err(io_error)?;
+        file.write_all(&bytes).and_then(|_|file.sync_all()).map_err(|_|cache_write_error("瓦片缓存写入失败，请检查缓存盘空间、连接和写入权限；不完整临时瓦片将清理，已有下载已保留"))?;
+        let target = root.join(format!("z{z}-x{x}-y{y}.png"));
+        temporary.persist(target).map_err(|_|cache_write_error("无法提交瓦片缓存，请检查缓存盘连接和写入权限；已有下载已保留"))?;
         let sha = format!("{:x}", Sha256::digest(&bytes));
         self.conn
             .execute(
@@ -568,6 +564,9 @@ impl CoreError {
 
 fn io_error(error: impl std::fmt::Display) -> CoreError {
     CoreError::new("IO_ERROR", error.to_string())
+}
+fn cache_write_error(message:&str)->CoreError{
+    let mut error=CoreError::new("CACHE_WRITE_FAILED",message);error.phase=Some("cache");error
 }
 
 impl HttpSource {
@@ -1419,7 +1418,7 @@ pub async fn fetch_bundle_with_cancel(
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BundleStage { Downloading, Processing, Reprojecting }
+pub enum BundleStage { Downloading, Processing, Reprojecting, Writing }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BundleProgress {
@@ -1594,7 +1593,7 @@ async fn fetch_bundle_internal<F>(
     let result={
         let mut last_signature=None;
         let mut callback=|event:BundleProgress|{
-            if let BundleProgress::Stage(stage)=&event{acquisition_observer::phase(match stage{BundleStage::Downloading=>"base_download",BundleStage::Processing=>"export",BundleStage::Reprojecting=>"reproject"});}
+            if let BundleProgress::Stage(stage)=&event{acquisition_observer::phase(match stage{BundleStage::Downloading=>"base_download",BundleStage::Processing | BundleStage::Writing=>"export",BundleStage::Reprojecting=>"reproject"});}
             let checkpoint=observer.lock().ok().and_then(|d|{
                 let signature=(d.phase.clone(),d.sources.iter().map(|s|(s.http_status,s.last_rejection_status)).collect::<Vec<_>>(),d.storage.len());
                 if last_signature.as_ref()==Some(&signature){None}else{last_signature=Some(signature);serde_json::to_value(&*d).ok()}
@@ -1993,7 +1992,7 @@ where
             manifest.quality.missing_tiles
         ));
     }
-    on_progress(BundleProgress::Stage(BundleStage::Processing))?;
+    on_progress(BundleProgress::Stage(BundleStage::Writing))?;
     if let Some(conn) = mbtiles {
         conn.execute_batch("COMMIT").map_err(io_error)?;
         let integrity: String = conn
@@ -2286,6 +2285,25 @@ pub fn inspect_bundle(root: &Path) -> Result<Manifest, CoreError> {
 #[cfg(test)]
 mod source_tests {
     use super::*;
+
+    #[test]
+    fn cache_commit_failure_removes_temporary_data_and_never_records_a_completed_tile(){
+        let root=tempfile::tempdir().unwrap();
+        let source:HttpSource=serde_json::from_value(serde_json::json!({"id":"failed-cache-fixture","name":"Fixture","attribution":"Fixture","license":"Fixture","urlTemplate":"http://127.0.0.1/{z}/{x}/{y}","scheme":"XYZ","tileSize":256,"networkPolicy":"UserTrustedHttp","minIntervalMs":0})).unwrap();
+        let config=TileCacheConfig{root:root.path().join("job"),plan_hash:"a".repeat(64),job_id:Uuid::new_v4().to_string()};
+        let mut cache=TileCache::open(&config,&source,&[],false).unwrap();
+        fs::create_dir(cache.path(2,2,1)).unwrap();
+        let before=fs::read_dir(&cache.root).unwrap().count();
+        let error=cache.save(2,2,1,b"not-published").unwrap_err();assert_eq!(error.code,"CACHE_WRITE_FAILED");
+        assert_eq!(fs::read_dir(&cache.root).unwrap().count(),before);
+        assert_eq!(cache.conn.query_row("SELECT count(*) FROM tiles",[],|r|r.get::<_,usize>(0)).unwrap(),0);
+    }
+
+    #[tokio::test]
+    async fn invalid_http_configuration_is_terminal_and_does_not_expose_request_secrets(){
+        let error=reqwest::Client::new().get("https://example.test/?token=private").header("Authorization","invalid\nprivate").send().await.unwrap_err();
+        let error=tile_network_error(error);assert_eq!(error.code,"SOURCE_REQUEST_INVALID");assert!(!error.message.contains("private"));
+    }
 
     #[test]
     fn long_shared_cache_blob_paths_survive_atomic_publish_and_reuse() {

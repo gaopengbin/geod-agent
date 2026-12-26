@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { desktopAvailable, errorMessage } from "./api";
 
 export const AI_CHANNELS_CHANGED = "geod:ai-channels-changed";
@@ -9,7 +9,7 @@ export interface AIModel { id: string; name: string; contextWindow: number; maxO
 export type AIProtocol = "responses" | "chatCompletions" | "anthropic" | "gemini";
 export const protocolName=(protocol:AIProtocol)=>({responses:"Responses",chatCompletions:"Chat Completions",anthropic:"Claude Messages",gemini:"Gemini"})[protocol];
 export interface AIChannel { id: string; name: string; baseUrl: string; protocol: AIProtocol; enabled: boolean; models: AIModel[]; keyConfigured: boolean; revision: string; billingScope: "personal" }
-export interface AISelection { channelId: string; modelId: string }
+export interface AISelection { channelId: string; modelId: string; notice?:{id:string;message:string;provider:string}|null }
 export interface AIChannelUsage { channelId: string; model: string; inputTokens: number | null; outputTokens: number | null; requests: number; unknownUsageRequests: number }
 export interface AISponsor {id:string;name:string;description:string;website:string|null;revision:string;enabled:boolean;protocol?:AIProtocol;startsAt?:string|null;endsAt?:string|null;models:AIModel[];billingScope:"sponsored";usage:{quotaEnforced:boolean;limitTokens:number|null;remainingTokens:number|null;committedTokens:number;reservedTokens:number;pendingReconcile:number;totalLimitTokens:number|null;budgetPeriod?:'month';periodStart?:string;periodEnd?:string;priorReservedTokens?:number}}
 export interface AIChannelList { channels: AIChannel[]; sponsors?:AISponsor[];sponsorsUpdatedAt?:string|null;default: AISelection; usage: AIChannelUsage[] }
@@ -24,6 +24,7 @@ export const aiChannels = {
   probe: (baseUrl: string, apiKey?: string, channelId?: string, protocol?:AIProtocol) => invoke<{ models: { id: string }[]; catalogueReadable: boolean }>("ai_channel_probe", { probe: { baseUrl, apiKey, channelId,protocol } }),
   select: (conversationId: string, channelId: string, modelId: string) => invoke<AISelection>("ai_model_select", { conversationId, channelId, modelId }),
   selection: (conversationId: string, existingConversation = false) => invoke<AISelection>("ai_model_selection", { conversationId, existingConversation }),
+  acknowledgeNotice:(conversationId:string,id:string,expectedOwner:string)=>invoke<void>("ai_model_notice_ack",{conversationId,id,expectedOwner}),
 };
 export const notifyChannelsChanged = () => window.dispatchEvent(new Event(AI_CHANNELS_CHANGED));
 export const modelValue = (channelId: string, modelId: string) => JSON.stringify([channelId, modelId]);
@@ -50,32 +51,49 @@ export function useSponsorClock(sponsors:AISponsor[]|undefined){
     const timer=setTimeout(()=>setNow(Date.now()),Math.min(2_147_000_000,next-current+20));return()=>clearTimeout(timer);
   },[sponsors,now]);
 }
-export function availableAIChannels(list:AIChannelList|null){return [...(list?.channels??[]).filter(channel=>channel.enabled).map(channel=>({id:channel.id,name:channel.name,models:channel.models})),...(SPONSORED_CHANNELS_VISIBLE?list?.sponsors??[]:[]).filter(sponsor=>sponsorAvailability(sponsor)==='active'&&(!sponsor.usage.quotaEnforced||sponsor.usage.remainingTokens!==0)).map(sponsor=>({id:`sponsor:${sponsor.id}`,name:sponsor.name,models:sponsor.models}))];}
+export function visibleSponsors(list:AIChannelList|null) {
+  return (SPONSORED_CHANNELS_VISIBLE ? list?.sponsors ?? [] : [])
+    .filter(sponsor=>sponsorAvailability(sponsor)==="active" && sponsor.models.length>0);
+}
+export function availableAIChannels(list:AIChannelList|null){return [...(list?.channels??[]).filter(channel=>channel.enabled).map(channel=>({id:channel.id,name:channel.name,models:channel.models})),...visibleSponsors(list).filter(sponsor=>(!sponsor.usage.quotaEnforced||sponsor.usage.remainingTokens!==0)).map(sponsor=>({id:`sponsor:${sponsor.id}`,name:sponsor.name,models:sponsor.models}))];}
 export function useAIModels(accountId: string | null, conversationId: string, existingConversation = false) {
+  // The first message changes "existing" but does not change the channel.
+  // Rereading it at that point briefly disabled TipTap and lost keyboard focus.
+  const existing=useRef(existingConversation);existing.current=existingConversation;
+  const identity=useRef('');identity.current=`${accountId}:${conversationId}`;
   const [list, setList] = useState<AIChannelList | null>(null);
   const [selection, setSelection] = useState<AISelection>({ channelId: "hosted", modelId: "hosted" });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   useSponsorClock(SPONSORED_CHANNELS_VISIBLE?list?.sponsors:undefined);
   useEffect(() => {
-    let active = true;
+    let active = true, generation=0;
     setList(null); setError(""); setSelection({ channelId: "hosted", modelId: "hosted" });
     if (!desktopAvailable || !accountId || !conversationId) return;
     const refresh = async () => {
+      const request=++generation;
+      const current=()=>active && request===generation;
       setLoading(true);
-      try { const [nextList, nextSelection] = await Promise.all([aiChannels.list(), aiChannels.selection(conversationId, existingConversation)]); if (active) { setList(nextList); setSelection(nextSelection); setError(""); } }
-      catch (cause) { if (active) setError(errorMessage(cause)); }
-      finally { if (active) setLoading(false); }
-      if(SPONSORED_CHANNELS_VISIBLE)void aiChannels.sponsors().then(()=>aiChannels.list()).then(next=>{if(active)setList(next)}).catch(()=>{});
+      try {
+        const [nextList, nextSelection] = await Promise.all([aiChannels.list(), aiChannels.selection(conversationId, existing.current)]);
+        if(current()){setList(nextList);setSelection(nextSelection);setError("")}
+      } catch(cause){ if(current())setError(errorMessage(cause)) }
+      finally { if(current())setLoading(false) }
+      if(current() && SPONSORED_CHANNELS_VISIBLE)void aiChannels.sponsors().then(()=>aiChannels.list()).then(next=>{if(current())setList(next)}).catch(()=>{});
     };
     void refresh(); window.addEventListener(AI_CHANNELS_CHANGED, refresh);
     return () => { active = false; window.removeEventListener(AI_CHANNELS_CHANGED, refresh); };
-  }, [accountId, conversationId, existingConversation]);
+  }, [accountId, conversationId]);
   const select = useCallback(async (channelId: string, modelId: string) => {
     setLoading(true); setError("");
     try { const next = await aiChannels.select(conversationId, channelId, modelId); setSelection(next); }
     catch (cause) { setError(errorMessage(cause)); throw cause; }
     finally { setLoading(false); }
   }, [conversationId]);
-  return { list, selection, select, loading, error };
+  const dismissNotice=useCallback(async()=>{
+    const notice=selection.notice;if(!notice||!accountId)return;const currentIdentity=identity.current;
+    try{await aiChannels.acknowledgeNotice(conversationId,notice.id,accountId);if(identity.current===currentIdentity)setSelection(current=>current.notice?.id===notice.id?{...current,notice:null}:current);}
+    catch(cause){if(identity.current===currentIdentity)setError(errorMessage(cause));}
+  },[accountId,conversationId,selection.notice]);
+  return { list, selection, select, loading, error,dismissNotice };
 }

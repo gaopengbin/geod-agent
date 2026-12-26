@@ -5,7 +5,8 @@ import {ScrollArea} from '@/components/ui/scroll-area';
 import {Button} from '@/components/motion/button/base';
 import {api,errorMessage,type PaymentSnapshot,type PaymentOrder,type PaymentProduct} from './api';
 import {getLocale,localize,t} from './i18n';
-import {SPONSORED_CHANNELS_VISIBLE} from './ai-channels';
+import {aiChannels,visibleSponsors,AI_CHANNELS_CHANGED,type AIChannelList} from './ai-channels';
+import {ListSkeleton} from './read-state';
 import {CREDITS_CHANGED,formatCredits,formatCreditRate} from './credits';
 import {ExternalLink,Loader2,RefreshCw,Wallet,X} from './icons';
 import './payment-dialog.css';
@@ -29,6 +30,28 @@ export function PaymentDialog({accountId,onClose,onOpenChannels,initialTab='bala
   const [error,setError]=useState(''),[notice,setNotice]=useState(''),[tab,setTab]=useState<string>(initialTab);
   const [paymentHistoryUnavailable,setPaymentHistoryUnavailable]=useState(false);
   const recentPayments=useCallback(()=>setPaymentHistoryUnavailable(true),[]);
+  const [channels,setChannels]=useState<AIChannelList|null>(null);
+  const [pendingChecks,setPendingChecks]=useState<number|null>(null);
+  useEffect(()=>{
+    let current=true, revision=0;
+    const read=()=>{
+      const id=++revision;
+      void aiChannels.list().catch(()=>null).then(value=>{if(current&&revision===id)setChannels(value);});
+    };
+    read();
+    window.addEventListener(AI_CHANNELS_CHANGED,read);
+    return ()=>{current=false;window.removeEventListener(AI_CHANNELS_CHANGED,read);};
+  },[accountId]);
+  useEffect(()=>{
+    let current=true;
+    if(tab==='usage'){
+      setPendingChecks(null);
+      void api.agentUsage().then(usage=>{if(current)setPendingChecks(usage?.pendingReconcile??null);}).catch(()=>{});
+    }
+    return ()=>{current=false;};
+  },[accountId,snapshot,tab]);
+  const hasSponsor=visibleSponsors(channels).some(s=>!s.usage.quotaEnforced||s.usage.remainingTokens!==0);
+  const hasOwn=channels?.channels.some(channel=>channel.enabled && channel.models.length>0);
   const [historyUnavailable,setHistoryUnavailable]=useState(false);
   const recentHistory=useCallback(()=>setHistoryUnavailable(true),[]);
   const [refundConfirm,setRefundConfirm]=useState<PaymentOrder|null>(null),[watchedOrder,setWatchedOrder]=useState<string|null>(null);
@@ -128,7 +151,7 @@ export function PaymentDialog({accountId,onClose,onOpenChannels,initialTab='bala
     <Dialog.Content className="permission-dialog payment-dialog" onCloseAutoFocus={event=>{event.preventDefault();document.querySelector<HTMLButtonElement>('.conversation-account-trigger')?.focus();}}>
       <div className="dialog-heading"><Dialog.Title><Wallet size={18}/>{t('余额与订阅')}</Dialog.Title><Dialog.Close asChild><Button variant="ghost" size="icon" aria-label={t('关闭')}><X size={17}/></Button></Dialog.Close></div>
       <Dialog.Description className="payment-description">{t('查看 Credits、订阅和支付记录。')}</Dialog.Description>
-      {loading?<div className="payment-loading" role="status"><Loader2 size={17} className="animate-spin"/>{t('正在读取支付状态…')}</div>:snapshot&&<>
+      {loading?<ListSkeleton label={t('正在读取支付状态…')} variant="compact" rows={3}/>:snapshot&&<>
         {snapshot.status.fixture&&<div className="payment-fixture-note" role="status">{t('本机支付演练 · 无真实付款或退款')}</div>}
         {mode==='unlimited-test'&&<div className="payment-free-state"><strong>∞ Credits</strong><span>{t('测试模式 · 不限额度')}</span></div>}
         {!snapshot.status.checkoutEnabled&&mode!=='unlimited-test'&&<p className="payment-caption">{t(mode==='prepaid'?'充值尚未开放，可使用已有 Credits 调用托管模型。':'支付尚未开放，当前模型使用方式保持不变。')}</p>}
@@ -136,36 +159,38 @@ export function PaymentDialog({accountId,onClose,onOpenChannels,initialTab='bala
           <div className="payment-tabs-heading"><PanelTabs label={t('余额与支付记录')} value={tab} onChange={setTab} items={[{value:'balance',label:t(hasMonthlyPlans||snapshot.status.environment==='credits-only'?'余额':'余额与方案')},...(hasMonthlyPlans?[{value:'plans',label:t('月套餐')}]:[]),{value:'orders',label:t('支付记录')+((wallet?.orderCount??wallet?.orders.length??0)>0?` · ${wallet!.orderCount??wallet!.orders.length}`:'')},{value:'usage',label:t('AI 用量')}]}/><Button size="icon" variant="ghost" disabled={busy} aria-label={t('刷新支付状态')} onClick={()=>void run(async()=>{await load();})}><RefreshCw size={15}/></Button></div>
           <ScrollArea className="payment-scroll">
           <section role="tabpanel" aria-label={t('余额与方案')} hidden={tab!=='balance'} className="payment-content">
+            {!wallet && mode==='prepaid'&&<p className="payment-caption" role="status">{t('余额与请求预留暂时未知，可刷新重查。')}</p>}
             {wallet&&<section className="payment-balances"><div><span>{t('可用 Credits')}</span><strong title={wallet.availableNanoCny!=null?preciseCredit(wallet.availableNanoCny):undefined}>{credit(wallet.availableNanoCny)}</strong></div><div><span>{t('请求预留')}</span><strong title={wallet.reservedNanoCny!=null?preciseCredit(wallet.reservedNanoCny):undefined}>{credit(wallet.reservedNanoCny)}</strong></div></section>}
             <p className="payment-credit-conversion">{t('1,000 Credits = ¥1 AI 计费余额。按实际模型用量扣除，Credits 不是 Token 数量。')}</p>
             {!!wallet?.grants?.length&&<div className="payment-grants">{wallet.grants.filter(grant=>grant.kind==='welcome').map(grant=><section className="payment-grant" key={grant.policyId} data-credit-grant="welcome"><div><strong>{t('新用户体验额度')}</strong><b>{t('已到账 {0}',{0:credit(grant.creditNanoCny)})}</b></div><p>{t('首次登录自动到账，每个账号领取一次。')}</p></section>)}</div>}
             {wallet?.frozenNanoCny&&BigInt(wallet.frozenNanoCny)>0n&&<p className="payment-frozen" role="status">{t('退款核对中 · 冻结余额 {0}',{'0':credit(wallet.frozenNanoCny)})}</p>}
             {wallet?.subscription&&<div className="payment-subscription"><strong>{wallet.subscription.lastProduct?t('最近购买：{0}',{'0':productName(wallet.subscription.lastProduct)}):t('月订阅')}</strong><span>{wallet.subscription.expiresAt>Date.now()?t('到期：{0}',{'0':new Date(wallet.subscription.expiresAt).toLocaleDateString(getLocale())}):t('套餐周期已结束，余额仍可使用')}</span></div>}
-            {!hasMonthlyPlans&&snapshot.status.environment!=='credits-only'&&<><div className="payment-section-title"><h3>{snapshot.status.checkoutEnabled?t('充值与订阅'):t('方案预览')}</h3>{!snapshot.status.pricesApproved&&<span>{t('待确认方案')}</span>}</div>
-            {snapshot.status.products.length>0?<div className="payment-products">{snapshot.status.products.map(product=><section key={product.id} className="payment-product"><div><strong>{productName(product)}</strong><span>{product.kind==='subscription'?t('{0} 天 · 含 {1}',{'0':product.days,'1':credit(product.creditNanoCny)}):t('按实际模型用量结算')}</span></div><b>{currency(product.priceFen/100)}</b><Button variant="outline" size="sm" disabled={busy||!snapshot.status.checkoutEnabled} onClick={()=>void buy(product)}>{!snapshot.status.checkoutEnabled?t('未开放'):snapshot.status.fixture?t('演练下单'):product.kind==='subscription'?t('订阅'):t('充值')}</Button></section>)}</div>:<p className="payment-caption">{t('收费方案确认后将在这里提供。')}</p>}</>}
-            <p className="payment-caption">{t(SPONSORED_CHANNELS_VISIBLE?'自带 Key 与赞助渠道不扣此余额；本机数据处理与下载不按模型用量计费。':'自带 Key 不扣此余额；本机数据处理与下载不按模型用量计费。')}</p>
-            <OwnChannelGuide onConfigure={onOpenChannels}/>
+            {!hasMonthlyPlans&&snapshot.status.checkoutEnabled&&snapshot.status.products.length>0&&snapshot.status.environment!=='credits-only'&&<><div className="payment-section-title"><h3>{snapshot.status.checkoutEnabled?t('充值与订阅'):t('方案预览')}</h3>{!snapshot.status.pricesApproved&&<span>{t('待确认方案')}</span>}</div>
+            <div className="payment-products">{snapshot.status.products.map(product=><section key={product.id} className="payment-product"><div><strong>{productName(product)}</strong><span>{product.kind==='subscription'?t('{0} 天 · 含 {1}',{'0':product.days,'1':credit(product.creditNanoCny)}):t('按实际模型用量结算')}</span></div><b>{currency(product.priceFen/100)}</b><Button variant="outline" size="sm" disabled={busy||!snapshot.status.checkoutEnabled} onClick={()=>void buy(product)}>{!snapshot.status.checkoutEnabled?t('未开放'):snapshot.status.fixture?t('演练下单'):product.kind==='subscription'?t('订阅'):t('充值')}</Button></section>)}</div></>}
+            <p className="payment-caption">{t(hasSponsor?'自带 Key 与赞助渠道不扣此余额；本机数据处理与下载不按模型用量计费。':'自带 Key 不扣此余额；本机数据处理与下载不按模型用量计费。')}</p>
+            <OwnChannelGuide compact={hasOwn} onConfigure={onOpenChannels}/>
           </section>
           {hasMonthlyPlans&&<section role="tabpanel" aria-label={t('月套餐')} hidden={tab!=='plans'} className="payment-content payment-monthly-content">
             {wallet&&<div className="payment-plan-balance"><span>{t('可用 Credits')}</span><strong>{credit(wallet.availableNanoCny)}</strong></div>}
             {monthlyProducts.length>0&&snapshot.status.planPolicy?<MonthlyPlans products={monthlyProducts} policy={snapshot.status.planPolicy} preview={!snapshot.status.checkoutEnabled||(!snapshot.status.fixture&&!snapshot.status.pricesApproved)} fixture={snapshot.status.fixture} busy={busy} onBuy={product=>void buy(product)}/>:
             planPreview&&<MonthlyPlans products={planPreview.products} policy={planPreview.policy} preview busy={busy} onBuy={()=>{}}/>}
-            <OwnChannelGuide onConfigure={onOpenChannels}/>
+            <OwnChannelGuide compact={hasOwn} onConfigure={onOpenChannels}/>
           </section>}
           <section role="tabpanel" aria-label={t('支付记录')} hidden={tab!=='orders'} className="payment-content">
             {snapshot.status.paymentHistoryEnabled===true&&!paymentHistoryUnavailable?tab==='orders'&&<PaymentHistory refreshKey={snapshot} onUnavailable={recentPayments} renderOrder={renderOrder}/>:<>
               <p className="payment-caption" role="status">{t('当前服务尚未开放完整支付记录，仅显示最近记录')}</p>
-              {!wallet?.orders.length?<p className="payment-empty">{t('暂无支付记录')}</p>:<div className="payment-orders">{wallet.orders.map(renderOrder)}</div>}
+              {!wallet?<p className="payment-empty">{t('支付记录暂不可读')}</p>:!wallet.orders.length?<p className="payment-empty">{t('暂无支付记录')}</p>:<div className="payment-orders">{wallet.orders.map(renderOrder)}</div>}
               {!!wallet?.refunds.length&&<div className="payment-usage-group"><h3>{t('退款')}</h3>{wallet.refunds.map(refund=><PaymentRefundRow refund={refund} key={refund.refundId}/>)}</div>}
             </>}
           </section>
           <section role="tabpanel" aria-label={t('AI 用量')} hidden={tab!=='usage'} className="payment-content">
+            <p className="payment-caption" role="status">{t('待核对请求 · {0}',{0:pendingChecks==null?t('未知'):tokens(pendingChecks)})}</p>
             {snapshot.status.creditHistoryEnabled===true&&!historyUnavailable?tab==='usage'&&<CreditUsageHistory refreshKey={snapshot} onUnavailable={recentHistory}/>:<>
             {historyUnavailable&&<p className="payment-caption" role="status">{t('当前服务尚未开放完整用量记录，可查看最近记录')}</p>}
-            {mode==='unlimited-test'&&<p className="payment-caption">{t('当前测试不限额度，尚无钱包扣费记录。')}</p>}
-            {!!wallet?.reservations?.length&&<div className="payment-usage-group"><h3>{t('费用预留')}<span>{wallet.reservationCount??wallet.reservations.length}</span></h3><p className="payment-caption">{t('预留金额会在用量核验后结算，未确认用量不会直接扣费。')}</p>{wallet.reservations.map(reservation=><section className="payment-usage-row" key={reservation.generationId} data-reservation-id={reservation.generationId}><div className="payment-order-heading"><strong>{reservation.model??t('模型待核对')}</strong><b>{preciseCredit(reservation.maximumNanoCny)}</b></div><div className="payment-order-meta"><span>{date(reservation.createdAt)}</span><span>{t('待结算')}</span></div><code title={reservation.generationId}>{reservation.generationId}</code></section>)}</div>}
-            <div className="payment-usage-group"><h3>{t('已结算用量')}<span>{wallet?.chargeCount??wallet?.charges?.length??0}</span></h3>{!wallet?.charges?.length?<p className="payment-empty">{t('暂无 AI 扣费记录')}</p>:<>{(wallet.chargeCount??0)>wallet.charges.length&&<p className="payment-caption">{t('显示最近 {0} 次扣费，共 {1} 次。',{'0':wallet.charges.length,'1':wallet.chargeCount??wallet.charges.length})}</p>}{wallet.charges.map(charge=><section className="payment-usage-row" key={charge.generationId} data-charge-id={charge.generationId}><div className="payment-order-heading"><strong>{charge.model??t('模型待核对')}</strong><b>{preciseCredit(charge.chargeNanoCny)}</b></div><div className="payment-order-meta"><span>{date(charge.createdAt)}</span><span>{t('已结算')}</span></div><details className="payment-usage-details"><summary>{t('计费明细')}</summary><dl><div><dt>{t('输入 token')}</dt><dd>{tokens(charge.inputTokens)}</dd></div><div><dt>{t('其中缓存')}</dt><dd>{tokens(charge.cachedInputTokens)}</dd></div><div><dt>{t('输出 token')}</dt><dd>{tokens(charge.outputTokens)}</dd></div>{charge.reasoningTokens!=null&&<div><dt>{t('其中推理')}</dt><dd>{tokens(charge.reasoningTokens)}</dd></div>}</dl>{charge.ratesNanoPerToken&&<div className="payment-charge-rates"><span>{t('每百万 token：未缓存输入 {0} · 缓存输入 {1} · 输出 {2}',{'0':formatCreditRate(charge.ratesNanoPerToken.uncachedInput),'1':formatCreditRate(charge.ratesNanoPerToken.cachedInput),'2':formatCreditRate(charge.ratesNanoPerToken.output)})}</span></div>}<div className="payment-charge-version"><span>{t('费率版本')}</span><code title={charge.pricingVersion}>{charge.pricingVersion}</code></div><code className="payment-generation-id" title={charge.generationId}>{charge.generationId}</code></details></section>)}</> }</div>
-            <p className="payment-caption">{t(SPONSORED_CHANNELS_VISIBLE?'仅列出此钱包的模型费用，不包含自带 Key 或赞助渠道。':'仅列出此钱包的模型费用，不包含自带 Key。')}</p>
+            {mode==='unlimited-test'&&!wallet&&<p className="payment-caption">{t('测试模式 · 不限额度')}</p>}
+            {!!wallet?.reservations?.length&&<div className="payment-usage-group"><h3>{t('费用预留')}<span>{wallet.reservationCount??wallet.reservations.length}</span></h3><p className="payment-caption">{t('预留金额会在用量核验后结算，未确认用量不会直接扣费。')}</p>{wallet.reservations.map(reservation=><section className="payment-usage-row" key={reservation.generationId} data-reservation-id={reservation.generationId}><div className="payment-order-heading"><strong>{reservation.model??t('模型待核对')}</strong><b>{t('预留上限 {0}',{0:preciseCredit(reservation.maximumNanoCny)})}</b></div><div className="payment-order-meta"><span>{date(reservation.createdAt)}</span><span>{t('待结算')}</span></div><code title={reservation.generationId}>{reservation.generationId}</code></section>)}</div>}
+            <div className="payment-usage-group"><h3>{t('已结算用量')}<span>{wallet?.chargeCount??wallet?.charges?.length??t('未知')}</span></h3>{!wallet?.charges?<p className="payment-empty">{t('扣费记录暂不可读')}</p>:!wallet.charges.length?<p className="payment-empty">{t('暂无 AI 扣费记录')}</p>:<>{(wallet.chargeCount??0)>wallet.charges.length&&<p className="payment-caption">{t('显示最近 {0} 次扣费，共 {1} 次。',{'0':wallet.charges.length,'1':wallet.chargeCount??wallet.charges.length})}</p>}{wallet.charges.map(charge=><section className="payment-usage-row" key={charge.generationId} data-charge-id={charge.generationId}><div className="payment-order-heading"><strong>{charge.model??t('模型待核对')}</strong><b>{preciseCredit(charge.chargeNanoCny)}</b></div><div className="payment-order-meta"><span>{date(charge.createdAt)}</span><span>{t('已结算')}</span></div><details className="payment-usage-details"><summary>{t('计费明细')}</summary><dl><div><dt>{t('输入 token')}</dt><dd>{tokens(charge.inputTokens)}</dd></div><div><dt>{t('其中缓存')}</dt><dd>{tokens(charge.cachedInputTokens)}</dd></div><div><dt>{t('输出 token')}</dt><dd>{tokens(charge.outputTokens)}</dd></div>{charge.reasoningTokens!=null&&<div><dt>{t('其中推理')}</dt><dd>{tokens(charge.reasoningTokens)}</dd></div>}</dl>{charge.ratesNanoPerToken&&<div className="payment-charge-rates"><span>{t('每百万 token：未缓存输入 {0} · 缓存输入 {1} · 输出 {2}',{'0':formatCreditRate(charge.ratesNanoPerToken.uncachedInput),'1':formatCreditRate(charge.ratesNanoPerToken.cachedInput),'2':formatCreditRate(charge.ratesNanoPerToken.output)})}</span></div>}<div className="payment-charge-version"><span>{t('费率版本')}</span><code title={charge.pricingVersion}>{charge.pricingVersion}</code></div><code className="payment-generation-id" title={charge.generationId}>{charge.generationId}</code></details></section>)}</> }</div>
+            <p className="payment-caption">{t(hasSponsor?'仅列出此钱包的模型费用，不包含自带 Key 或赞助渠道。':'仅列出此钱包的模型费用，不包含自带 Key。')}</p>
             </>}
           </section>
           </ScrollArea>

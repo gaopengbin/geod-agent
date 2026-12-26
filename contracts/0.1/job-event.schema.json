@@ -179,6 +179,22 @@
             "sourceId",
             "authenticationConfigured"
           ]
+        },
+        {
+          "properties": {
+            "cause": {
+              "$ref": "#/$defs/NetworkCause"
+            },
+            "kind": {
+              "const": "network",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "cause"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -195,6 +211,18 @@
         "failed",
         "cancelled"
       ]
+    },
+    "NetworkCause": {
+      "enum": [
+        "timeout",
+        "tls",
+        "dns",
+        "proxy",
+        "connect",
+        "response_body",
+        "request"
+      ],
+      "type": "string"
     }
   }
 }

@@ -191,6 +191,16 @@ test('imagery, sources, files, SQL, MCP and schedules have immediate task tools;
  for(const[input,name]of cases){const c=new ModelToolCatalog(declared,{input});assert(c.project(tools,[]).some(tool=>tool.name===name),input);}
  const c=new ModelToolCatalog(declared,{input:'做点专业处理'});assert(c.project(tools,[]).some(tool=>tool.name==='runtime_tools_search'));
 });
+test('regional package work and its continuation retain the native matching and delivery schemas', () => {
+ const history = [{role:'user', content:'用 Geofabrik 下载南京—马鞍山路网和 POI，输出 GPKG'}];
+ for (const params of [{input:'只用工作区里完整缓存的源包'}, {input:'继续原任务', history}]) {
+  const available = new ModelToolCatalog(declared, params).project(tools, []);
+  for (const name of ['data_region_match','data_download_plan','data_download_start','data_download_inspect']) {
+   assert(available.some(tool => tool.name === name), `${params.input} lacks ${name}`);
+  }
+ }
+ assert(!new ModelToolCatalog(declared, {input:'你好'}).project(tools, []).some(tool => tool.name === 'data_region_match'));
+});
 test('discovery executes through the read-only runtime policy without native mutations or permission changes',async()=>{
  const dir=mkdtempSync(join(tmpdir(),'geod-catalog-')),catalog=new ModelToolCatalog(declared,{input:'测试'}),policy=new RuntimePolicy(dir,declared);
  policy.begin({conversationId:'c',runId:'r',input:'测试',permission:'confirmEach'},{inputModalities:['text']});

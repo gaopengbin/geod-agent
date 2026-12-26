@@ -171,6 +171,9 @@ async fn approved_job_downloads_and_only_then_completes() {
         JobState::Completed
     );
     let events = store.events_after(&queued.job_id, 0, 100).unwrap();
+    let output_steps: Vec<_> = events.iter().filter_map(|event| event.processing_stage.as_deref()).collect();
+    assert!(output_steps.contains(&"assembling"));
+    assert_eq!(output_steps.last(), Some(&"writing"));
     let mut phases=events.iter().map(|event|event.state).collect::<Vec<_>>();phases.dedup();
     assert_eq!(
         phases,

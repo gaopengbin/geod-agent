@@ -32,8 +32,8 @@ fn package_root(base:&Path,p:&Package)->PathBuf{base.join(format!("{}-{}-{}",p.i
 #[tauri::command]
 pub(crate) async fn gis_install_prepare(app:AppHandle,id:String,require_tools:Option<bool>)->Result<Value,AppError>{
     let owner=services::current_user_id(&app.state::<services::ServiceState>()).map_err(|e|error(e.code,&e.message))?;
-    let enabled=app.state::<crate::extensions::ExtensionState>().gis_skill_status(&id,&owner)==Some(true);
     tauri::async_runtime::spawn_blocking(move||{
+        let enabled=app.state::<crate::extensions::ExtensionState>().gis_registrations(&owner)?.get(&id).is_some_and(|entry|entry.enabled);
         let f=feature(&id)?;let base=data()?;let c=catalog();
         let packages:Vec<_>=c.components.iter().filter(|p|f.components.contains(&p.id.as_str())).map(|p|{
             let ready=verify(&package_root(&base,p),p,true).is_ok();
@@ -59,9 +59,31 @@ fn verify(root:&Path,p:&Package,full:bool)->Result<(),AppError>{
 }
 pub(crate) fn paths(ids:&[&str])->Result<Vec<PathBuf>,AppError>{let base=data()?;let c=catalog();ids.iter().map(|id|{let p=c.components.iter().find(|p|p.id==*id).ok_or_else(||error("GIS_SKILL_UNKNOWN","GIS 依赖无效"))?;let root=package_root(&base,p);let canonical=fs::canonicalize(&root).map_err(|_|error("GIS_SKILL_NOT_INSTALLED","请先安装所需 GIS 技能：多格式范围导入或栅格处理"))?;let base=fs::canonicalize(&base).map_err(|_|error("GIS_STORAGE","无法读取 GIS 技能目录"))?;if !canonical.starts_with(&base){return Err(error("GIS_COMPONENT_INVALID","GIS 依赖目录无效"));}verify(&canonical,p,true)?;Ok(canonical)}).collect()}
 #[tauri::command]
-pub(crate) fn gis_skills_list(state:State<'_,crate::extensions::ExtensionState>,services:State<'_,services::ServiceState>)->Result<Value,AppError>{
-    let owner=services::current_user_id(&services).map_err(|e|error(e.code,&e.message))?;let base=data()?;let c=catalog();
-    Ok(json!(FEATURES.iter().map(|f|{let status=state.gis_skill_status(f.id,&owner);let packages:Vec<_>=c.components.iter().filter(|p|f.components.contains(&p.id.as_str())).collect();let bytes:u64=packages.iter().filter(|p|verify(&package_root(&base,p),p,false).is_err()).map(|p|p.download_bytes).sum();json!({"id":f.id,"name":f.name,"description":f.description,"tools":f.tools,"installed":status.is_some(),"enabled":status.unwrap_or(false),"ready":packages.iter().all(|p|verify(&package_root(&base,p),p,false).is_ok()),"downloadBytes":bytes,"installedBytes":packages.iter().map(|p|p.installed_bytes).sum::<u64>()})}).collect::<Vec<_>>()))
+pub(crate) async fn gis_skills_list(app: AppHandle, services: State<'_, services::ServiceState>) -> Result<Value, AppError> {
+    let owner = services::current_user_id(&services).map_err(|e| error(e.code, &e.message))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let installed = app.state::<crate::extensions::ExtensionState>().gis_registrations(&owner)?;
+        let base = data()?;
+        let catalog = catalog();
+        // Shared packages must be checked only once, off the window thread.
+        let packages: Vec<_> = catalog.components.iter().map(|p| {
+            let ready = verify(&package_root(&base, p), p, false).is_ok();
+            let cached = ready || hash(&base.join("cache").join(&p.filename)).ok().as_deref() == Some(&p.sha256);
+            (p, ready, if cached { 0 } else { p.download_bytes })
+        }).collect();
+        Ok(Value::Array(FEATURES.iter().map(|f| {
+            let status = installed.get(f.id);
+            let required: Vec<_> = packages.iter().filter(|(p,_,_)| f.components.contains(&p.id.as_str())).collect();
+            let ready = required.len() == f.components.len() && required.iter().all(|(_,ok,_)| *ok);
+            json!({
+                "id":f.id, "skillId":status.map(|entry| &entry.id), "name":f.name, "description":f.description, "tools":f.tools,
+                "installed":status.is_some(), "enabled":status.is_some_and(|entry| entry.enabled),
+                "ready":ready && status.is_none_or(|entry| entry.tools_present),
+                "downloadBytes":required.iter().map(|(_,_,bytes)| *bytes).sum::<u64>(),
+                "installedBytes":required.iter().map(|(p,_,_)| p.installed_bytes).sum::<u64>()
+            })
+        }).collect()))
+    }).await.map_err(|_| error("GIS_STORAGE", "无法读取 GIS 组件状态"))?
 }
 static INSTALLS: std::sync::Mutex<std::collections::BTreeMap<String,(String,std::sync::Arc<std::sync::atomic::AtomicBool>)>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
 fn check_cancel(cancel:&std::sync::atomic::AtomicBool)->Result<(),AppError>{

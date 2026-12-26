@@ -1,8 +1,8 @@
-import * as Dialog from "@radix-ui/react-dialog";
+import {WorkbenchDialog} from "./workbench-controls";
 import { Button } from "@/components/motion/button/base";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { CircleAlert, Loader2, X } from "./icons";
-import { localize, t } from "./i18n";
+import { ChevronRight, Loader2 } from "./icons";
+import { t } from "./i18n";
 import { useState } from "react";
 import { hookCount, PluginHookList, type PluginHookGroup } from "./plugin-hooks-ui";
 import type { McpRuntimeSettings, RegisteredPluginApp } from "./api";
@@ -17,30 +17,37 @@ export interface PluginPreview {
   skills: { name: string; description: string; content: string }[];
   connectors: { name: string; url: string; command: string | null; argumentCount: number; envNames: string[]; headerNames: string[]; runtime?: McpRuntimeSettings; enabled?: boolean }[];
 }
+export function pluginSummary(skills:number,connectors:number) {
+  const skillCount=skills===1?t('1 个技能'):t('{0} 个技能',{'0':skills});
+  const connectorCount=connectors===1?t('1 个工具服务'):t('{0} 个工具服务',{'0':connectors});
+  return skillCount+' · '+connectorCount;
+}
+
 export function PluginPreviewDialog({ bundle, busy, error, onClose, onInstall }: {
   bundle: PluginPreview; busy: boolean; error: string; onClose: () => void; onInstall: (enabled: boolean, hooksApproved: boolean) => void;
 }) {
   const [hooksApproved, setHooksApproved] = useState(false);
   const hooks = bundle.hooks ?? [];
-  return <Dialog.Root open onOpenChange={open => { if (!open && !busy) onClose(); }}>
-    <Dialog.Portal>
-      <Dialog.Overlay className="dialog-backdrop" />
-      <Dialog.Content className="dialog plugin-preview-dialog" aria-busy={busy}>
-        <div className="dialog-head">
-          <div><Dialog.Title>{bundle.displayName}</Dialog.Title><Dialog.Description>{t("检查插件内容，再选择是否启用。")}</Dialog.Description></div>
-          <Button size="icon" variant="ghost" disabled={busy} aria-label={t("取消插件导入")} onClick={onClose}><X size={18} /></Button>
-        </div>
-        <div className="dialog-body">
-          <div className="plugin-preview-meta"><span>{bundle.version}</span><span>{t("{0} 个技能 · {1} 个工具服务", { "0": bundle.skills.length, "1": bundle.connectors.length })}</span></div>
+  return <WorkbenchDialog title={bundle.displayName} description={t("检查插件内容，再选择是否启用。")}
+    closeLabel={t("取消插件导入")} width="wide" onClose={onClose} busy={busy} error={error}
+    actions={<>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={onClose}>{t("取消")}</Button>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => onInstall(false, hooksApproved)}>{t("仅添加")}</Button>
+          <Button size="sm" disabled={busy || (!bundle.skills.length && !bundle.connectors.length && (!hooks.length || !hooksApproved))} onClick={() => onInstall(true, hooksApproved)}>{busy && <Loader2 size={15} className="animate-spin" />}{t("添加并启用")}</Button>
+        </>}>
+    <div className="plugin-review">
+          <div className="plugin-preview-meta"><span>{bundle.version}</span><span>{pluginSummary(bundle.skills.length,bundle.connectors.length)}</span></div>
           {bundle.description && <p className="plugin-preview-description">{bundle.description}</p>}
+          {!bundle.source && <p className="plugin-preview-source">{t("来源 · 本机导入")}</p>}
           {bundle.source && <div className="plugin-preview-source"><strong>{bundle.source.repository}</strong><span>{bundle.source.marketplace} · {bundle.source.commit.slice(0, 12)}</span></div>}
+          <p className="memory-footnote">{t("授权后可在「插件 → 已安装」停用或移除。外部账号的授权请在对应服务中撤销。")}</p>
           <div className="plugin-components">
             {bundle.skills.map(skill => <details key={skill.name}>
-              <summary>{t("技能 · ")}{skill.name}</summary><p>{skill.description}</p>
+              <summary><ChevronRight size={14}/>{t("技能 · ")}{skill.name}</summary><p>{skill.description}</p>
               <ScrollArea className="plugin-skill-scroll"><pre>{skill.content}</pre></ScrollArea>
             </details>)}
             {bundle.connectors.map(connector => <div className="plugin-tool-summary" key={connector.name}>
-              <strong>{t("工具 · ")}{connector.name}</strong><p>{connector.url || connector.command}</p>
+              <strong>{t("工具 · ")}{connector.name}</strong><p>{connector.url?.split(/[?#]/)[0].replace(/(https?:\/\/)[^/]*@/i,(_all,prefix)=>prefix) || connector.command}</p>
               <small>{connector.url ? t("HTTP 服务") : t("本机进程")}
                 {connector.enabled === false && " · " + t("默认停用")}
                 {connector.envNames.length > 0 && " · " + t("环境变量") + " " + connector.envNames.join("、")}
@@ -53,16 +60,8 @@ export function PluginPreviewDialog({ bundle, busy, error, onClose, onInstall }:
           </div>
           <p className="memory-footnote">{!bundle.skills.length && !bundle.connectors.length && !hooks.length ? t("此插件只有应用声明，可保存到列表；当前没有可启用的技能或工具。") : t("添加后，Agent 可读取这些技能并调用所列工具。配置与脚本保存在本机，认证值进入系统凭据库。")}</p>
           {hooks.length > 0 && <><label className="plugin-hook-consent"><input type="checkbox" checked={hooksApproved} disabled={busy} onChange={event => setHooksApproved(event.target.checked)} /><span>{t("我已审阅这些自动化操作，允许随会话运行")}</span></label><p className="plugin-hook-note">{t("未勾选时，自动化保持停用，可稍后审阅启用。")}</p></>}
-          {error && <div className="extension-error" role="alert"><CircleAlert size={16} /><span>{localize(error)}</span></div>}
-        </div>
-        <div className="dialog-actions">
-          <Button size="sm" variant="ghost" disabled={busy} onClick={onClose}>{t("取消")}</Button>
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => onInstall(false, hooksApproved)}>{t("仅添加")}</Button>
-          <Button size="sm" disabled={busy || (!bundle.skills.length && !bundle.connectors.length && (!hooks.length || !hooksApproved))} onClick={() => onInstall(true, hooksApproved)}>{busy && <Loader2 size={15} className="animate-spin" />}{t("添加并启用")}</Button>
-        </div>
-      </Dialog.Content>
-    </Dialog.Portal>
-  </Dialog.Root>;
+    </div>
+  </WorkbenchDialog>;
 }
 
 export function PluginMcpSettings({ runtime }: { runtime?: McpRuntimeSettings }) {

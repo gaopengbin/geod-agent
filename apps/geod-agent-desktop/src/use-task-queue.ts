@@ -19,14 +19,18 @@ export function useDiscardedPlans(account: string | null, conversation: string) 
 export function useImageryTaskRecords(account:string|null,conversation:string) {
   const [records,setRecords]=useState<{stored:StoredPlan;recordState:string}[]>([]);
   const [error,setError]=useState('');
+  const [readAt,setReadAt]=useState<number>();
+  const [revision,setRevision]=useState(0);
   useEffect(()=>{
-    setRecords([]);setError('');
+    setRecords([]);setError('');setReadAt(undefined);
+  },[account,conversation]);
+  useEffect(()=>{
     if(!account||!conversation||!desktopAvailable)return;
     let disposed=false,loading=false;
-    async function load(){if(loading)return;loading=true;try{const value=(await api.imageryTasksList(conversation)).map(({stored,recordState})=>({stored,recordState}));if(!disposed){setRecords(previous=>JSON.stringify(previous)===JSON.stringify(value)?previous:value);setError('');}}catch(e){if(!disposed)setError(String((e as {message?:string})?.message??e));}finally{loading=false;}}
+    async function load(){if(loading)return;loading=true;try{const value=(await api.imageryTasksList(conversation)).map(({stored,recordState})=>({stored,recordState}));if(!disposed){setRecords(previous=>JSON.stringify(previous)===JSON.stringify(value)?previous:value);setError('');setReadAt(Date.now());}}catch(e){if(!disposed)setError(String((e as {message?:string})?.message??e));}finally{loading=false;}}
     const changed=()=>void load();window.addEventListener('geod-task-queue-change',changed);void load();
     const timer=setInterval(changed,3000);
     return()=>{disposed=true;clearInterval(timer);window.removeEventListener('geod-task-queue-change',changed);};
-  },[account,conversation]);
-  return {records,error};
+  },[account,conversation,revision]);
+  return {records,error,readAt,refresh:()=>setRevision(r=>r+1)};
 }

@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
+import { useEffect, useId, useRef, useState } from "react";
+import {WorkbenchSearch,WorkbenchDialog} from "./workbench-controls";
+import {ListSkeleton} from "./read-state";
 import * as Select from "@radix-ui/react-select";
 import { invoke } from "@tauri-apps/api/core";
 import { Button } from "@/components/motion/button/base";
-import { Check, ChevronDown, CircleAlert, Globe2, Loader2, Plus, PuzzlePiece, RefreshCw, Search, Trash, X } from "./icons";
+import { Check, ChevronDown, CircleAlert, Globe2, Loader2, Plus, PuzzlePiece, RefreshCw, Trash, X } from "./icons";
 import { errorMessage } from "./api";
 import { localize, t } from "./i18n";
 import { PluginPreviewDialog, type PluginPreview } from "./plugin-preview";
@@ -22,6 +23,11 @@ const labels: Record<string, string> = { skills: "技能", mcp: "工具", hooks:
 export function PluginCatalog({ conversationId, installedNames, onChanged, onBusy }: {
   conversationId: string; installedNames: string[]; onChanged: () => void; onBusy: (busy: boolean) => void;
 }) {
+  const form=useId();
+  const [removing,setRemoving]=useState<Marketplace|null>(null);
+  const [reading,setReading]=useState(true);
+  const [revision,setRevision]=useState(0);
+  const closeEditor=()=>{setAdding(false);setRemoving(null);setError("");setSource("")};
   const [markets, setMarkets] = useState<Marketplace[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [query, setQuery] = useState("");
@@ -38,18 +44,18 @@ export function PluginCatalog({ conversationId, installedNames, onChanged, onBus
 
   useEffect(() => {
     const token = ++generation.current;
-    setMarkets([]); setSelectedId(""); setStage(null); setError(""); setBusy(false); setAdding(false);
+    setReading(true);setRemoving(null);setMarkets([]); setSelectedId(""); setStage(null); setError(""); setBusy(false); setAdding(false);
     void invoke<{ marketplaces: Marketplace[] }>("plugin_marketplaces_list").then(result => {
       if (token !== generation.current) return;
       setMarkets(result.marketplaces); setSelectedId(result.marketplaces[0]?.id ?? "");
-    }).catch(cause => { if (token === generation.current) setError(errorMessage(cause)); });
+    }).catch(cause => { if (token === generation.current) setError(errorMessage(cause)); }).finally(()=>{if(token===generation.current)setReading(false)});
     return () => {
       generation.current++;
       onBusy(false);
       const previous = stageRef.current;
       if (previous && !inFlight.current) void invoke("plugin_marketplace_discard", { stageId: previous.stageId }).catch(() => {});
     };
-  }, [conversationId, onBusy]);
+  }, [conversationId, onBusy, revision]);
 
   async function run(action: (current: () => boolean) => Promise<void>) {
     if (inFlight.current) return;
@@ -76,9 +82,10 @@ export function PluginCatalog({ conversationId, installedNames, onChanged, onBus
     const refreshed = await invoke<Marketplace>("plugin_marketplace_refresh", { id: selectedId });
     if (current()) replace(refreshed);
   });
+  if(reading)return <ListSkeleton label={t("正在读取插件目录…")} rows={2} variant="compact"/>;
   return <div className="plugin-catalog" aria-busy={busy}>
     <div className="plugin-catalog-toolbar">
-      <Select.Root value={selectedId} onValueChange={setSelectedId} disabled={busy || !markets.length}>
+      <Select.Root value={selectedId} onValueChange={id=>{setSelectedId(id);setQuery("");setError("")}} disabled={busy || !markets.length}>
         <Select.Trigger className="select-trigger" aria-label={t("插件目录")}><Globe2 size={16} /><Select.Value placeholder={t("插件目录")} /><Select.Icon><ChevronDown size={15} /></Select.Icon></Select.Trigger>
         <Select.Portal><Select.Content className="select-content" position="popper" sideOffset={6} collisionPadding={8}>
           <Select.Viewport>{markets.map(market => <Select.Item className="select-item" value={market.id} key={market.id}>
@@ -86,19 +93,18 @@ export function PluginCatalog({ conversationId, installedNames, onChanged, onBus
           </Select.Item>)}</Select.Viewport>
         </Select.Content></Select.Portal>
       </Select.Root>
-      <label className="plugin-catalog-search"><Search size={16} /><input aria-label={t("搜索插件")} placeholder={t("搜索插件")} value={query} onChange={event => setQuery(event.target.value)} /></label>
+      <WorkbenchSearch aria-label={t("搜索插件")} placeholder={t("搜索插件")} value={query} onChange={setQuery}/>
       <Button size="icon" variant="ghost" disabled={busy || !selected} aria-label={t("刷新插件目录")} onClick={refresh}>{busy && !busyEntry ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />}</Button>
       <Button size="sm" variant="outline" disabled={busy} onClick={() => { setSource(""); setError(""); setAdding(true); }}><Plus size={15} />{t("添加目录")}</Button>
     </div>
     {selected && <div className="plugin-catalog-caption">
       <span>{selected.repository}{selected.reference !== "HEAD" && "@" + selected.reference}{selected.commit && " · " + selected.commit.slice(0, 8)}</span>
-      <span>{t("{0} 个插件", { "0": selected.entries.length })}{!selected.builtin && <Button size="icon" variant="ghost" disabled={busy} aria-label={t("移除插件目录 {0}", { "0": selected.displayName })} onClick={() => void run(async current => {
-        await invoke("plugin_marketplace_remove", { id: selected.id });
-        if (current()) { setMarkets(previous => previous.filter(item => item.id !== selected.id)); setSelectedId(markets.find(item => item.id !== selected.id)?.id ?? ""); }
-      })}><Trash size={14} /></Button>}</span>
+      <span>{t("{0} 个插件", { "0": selected.entries.length })}{!selected.builtin && <Button size="icon" variant="ghost" disabled={busy} aria-label={t("移除插件目录 {0}", { "0": selected.displayName })} onClick={()=>{setError("");setRemoving(selected)}}><Trash size={14} /></Button>}</span>
     </div>}
-    {error && !stage && !adding && <div className="extension-error" role="alert"><CircleAlert size={16} /><span>{localize(error)}</span><Button size="icon" variant="ghost" aria-label={t("关闭插件错误")} onClick={() => setError("")}><X size={16} /></Button></div>}
-    {!selected?.commit && <div className="plugin-catalog-empty"><Globe2 size={26} /><p>{t("刷新目录，查看可添加的插件。")}</p><Button size="sm" disabled={busy || !selected} onClick={refresh}>{t("查看插件")}</Button></div>}
+    {error && !stage && !adding && !removing && <div className="extension-error" role="alert"><CircleAlert size={16} /><span>{localize(error)}</span><Button size="icon" variant="ghost" aria-label={t("关闭插件错误")} onClick={() => setError("")}><X size={16} /></Button></div>}
+    {!selected&&error&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>setRevision(v=>v+1)}>{t("重新读取")}</Button>}
+    {!selected&&!error&&<p className="extension-empty-inline">{t("还没有插件目录，可添加公开仓库。")}</p>}
+    {selected&&!selected.commit && <div className="plugin-catalog-empty"><Globe2 size={26} /><p>{t("刷新目录，查看可添加的插件。")}</p><Button size="sm" disabled={busy || !selected} onClick={refresh}>{t("查看插件")}</Button></div>}
     {selected?.commit && !entries.length && <p className="extension-empty-inline">{t("没有找到匹配的插件。")}</p>}
     <div className="plugin-catalog-list">{entries.map(entry => {
       const installed = installedNames.includes(entry.name);
@@ -122,17 +128,31 @@ export function PluginCatalog({ conversationId, installedNames, onChanged, onBus
       await invoke("plugin_marketplace_install", { stageId: stage.stageId, expectedSha256: stage.bundle.sha256, enabled, hooksApproved });
       if (current()) { setStage(null); onChanged(); }
     })} />}
-    {adding && <Dialog.Root open onOpenChange={open => { if (!open && !busy) setAdding(false); }}>
-      <Dialog.Portal><Dialog.Overlay className="dialog-backdrop" /><Dialog.Content className="dialog plugin-source-dialog">
-        <div className="dialog-head"><div><Dialog.Title>{t("添加插件目录")}</Dialog.Title><Dialog.Description>{t("连接公开 GitHub 仓库中的插件目录。")}</Dialog.Description></div><Button size="icon" variant="ghost" disabled={busy} aria-label={t("关闭")} onClick={() => setAdding(false)}><X size={18} /></Button></div>
-        <form onSubmit={event => { event.preventDefault(); void run(async current => {
-          const added = await invoke<Marketplace>("plugin_marketplace_add", { source });
-          if (current()) { replace(added); setAdding(false); }
-        }); }}>
-          <div className="dialog-body"><label className="field"><span className="field-label">{t("GitHub 仓库")}</span><input value={source} onChange={event => setSource(event.target.value)} placeholder="owner/repo@main" disabled={busy} required autoComplete="off" /></label><p className="field-help">{t("可填写 owner/repo、owner/repo@版本或 GitHub 仓库链接。")}</p>{error && <p className="form-error" role="alert">{localize(error)}</p>}</div>
-          <div className="dialog-actions"><Button type="button" variant="outline" disabled={busy} onClick={() => setAdding(false)}>{t("取消")}</Button><Button type="submit" disabled={busy || !source.trim()}>{busy && <Loader2 size={15} className="animate-spin" />}{t("添加目录")}</Button></div>
-        </form>
-      </Dialog.Content></Dialog.Portal>
-    </Dialog.Root>}
+    {adding&&<WorkbenchDialog title={t("添加插件目录")} description={t("连接公开 GitHub 仓库中的插件目录。")} formId={form}
+      busy={busy} error={error} onClose={closeEditor} actions={<>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={closeEditor}>{t("取消")}</Button>
+        <Button size="sm" type="submit" form={form} disabled={busy||!source.trim()}>{busy&&<Loader2 size={15} className="animate-spin"/>}{t("添加目录")}</Button>
+      </>}>
+      <form className="workbench-form" id={form} onSubmit={e=>{e.preventDefault();void run(async current=>{
+        const added=await invoke<Marketplace>("plugin_marketplace_add",{source:source.trim()});
+        if(current()){replace(added);setQuery("");closeEditor();}
+      });}}>
+        <label>{t("GitHub 仓库")}<input data-initial-focus value={source} onChange={e=>setSource(e.target.value)} placeholder="owner/repo@main" disabled={busy} required autoComplete="off"/></label>
+        <p className="workbench-note">{t("可填写 owner/repo、owner/repo@版本或 GitHub 仓库链接。")}</p>
+      </form>
+    </WorkbenchDialog>}
+    {removing&&<WorkbenchDialog title={t("移除插件目录？")} width="small" busy={busy} error={error}
+      onClose={closeEditor} actions={<>
+        <Button variant="ghost" size="sm" disabled={busy} data-initial-focus onClick={closeEditor}>{t('取消')}</Button>
+        <Button size="sm" className="workbench-remove" disabled={busy} onClick={()=>void run(async current=>{
+          await invoke("plugin_marketplace_remove",{id:removing.id});
+          if(!current())return;
+          setMarkets(previous=>previous.filter(item=>item.id!==removing.id));
+          setSelectedId(markets.find(item=>item.id!==removing.id)?.id??"");
+          setQuery("");closeEditor();
+        })}>{t('移除')}</Button>
+      </>}>
+      <p>{t("将从目录列表移除「{0}」。",{"0":removing.displayName})}</p>
+    </WorkbenchDialog>}
   </div>;
 }

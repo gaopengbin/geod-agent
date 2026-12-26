@@ -23,8 +23,9 @@ type CodexEventPayload =
   | { type: "tool"; requestId: string; tool: string; arguments: Record<string, unknown>; callId: string; threadId: string;operationId?:string };
 export type CodexEvent=CodexEventPayload&{sequence?:number;runId?:string;emittedAt?:number};
 export type CodexRunSnapshot=RunSnapshot<CodexResult>;
-export interface CodexResult { threadId: string; id: string; status: "completed" | "interrupted" | "failed"; text: string;durationMs?:number;taskFeedback?:TaskFeedback; error?: { message: string } | null }
+export interface CodexResult { threadId: string; id: string; status: "completed" | "interrupted" | "failed"; text: string;durationMs?:number;taskFeedback?:TaskFeedback; error?: { message: string; code?:string } | null }
 export interface CodexHooks {
+  options?: {contextRevision?:string;skillName?:string};
   onEvent: (event: CodexEvent) => void;
   onModel: (generationId: string, messages: AgentMessage[]) => void | Promise<void>;
   onGeneration: (generation: Generation) => void;
@@ -95,11 +96,11 @@ export async function runCodexTurn(runId: string, conversationId: string, input:
     const capabilities=await api.runtimeCapabilities();
     durableCallbacks=!!capabilities.conversationReconnect;
     const result = capabilities.conversationReconnect?await followNativeRun<CodexResult,CodexEvent>({runId,
-      start:resumeAfter===undefined?receive=>api.codexTurn(runId,conversationId,input,modelMessagesWithoutArtifactPaths(history),receive,images,documents):undefined,
+      start:resumeAfter===undefined?receive=>api.codexTurn(runId,conversationId,input,modelMessagesWithoutArtifactPaths(history),receive,images,documents,hooks.options):undefined,
       afterSequence:resumeAfter,signal:recovery.signal,
       reconnect:(after,receive)=>api.codexRunReconnect(runId,conversationId,after,receive),onEvent:event=>void handle(event),
       onConnection:status=>hooks.onEvent({type:'connection',...status,runId}),
-    }):await guardedCodexTurn(activity => api.codexTurn(runId, conversationId, input, modelMessagesWithoutArtifactPaths(history), event => { activity(); void handle(event); }, images,documents), {
+    }):await guardedCodexTurn(activity => api.codexTurn(runId, conversationId, input, modelMessagesWithoutArtifactPaths(history), event => { activity(); void handle(event); }, images,documents,hooks.options), {
       probe: () => api.authStatus(), interrupt: async () => {
         await api.codexCommand(runId, { type: "interrupt" }).catch(cause=>{if((cause as {code?:string})?.code!=='CODEX_RUN_NOT_FOUND')throw cause;});
         if((await api.runtimeCapabilities()).conversationExecution)await api.codexConversationStop(conversationId);
@@ -107,7 +108,7 @@ export async function runCodexTurn(runId: string, conversationId: string, input:
     });
     await checkpoint;
     if (callbacksError) throw callbacksError;
-    if (result.status === "failed") throw new Error(result.error?.message || "Codex 对话失败，请重试。");
+    if (result.status === "failed") throw Object.assign(new Error(result.error?.message || "Codex 对话失败，请重试。"),result.error?.code ? {code:result.error.code} : {});
     return result;
   } finally { active = false; }
 }

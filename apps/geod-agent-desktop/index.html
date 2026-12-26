@@ -3,16 +3,25 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" type="image/png" href="/geod-symbol.png" />
+    <link rel="icon" type="image/svg+xml" href="/src/brand/geod-small.svg?inline" />
     <title>GeoD Agent</title>
     <link rel="stylesheet" href="/src/startup-splash.css" />
-    <link rel="preload" as="image" href="/geod-agent-symbol-blue-violet.png" />
+    <link rel="preload" as="script" href="/startup-boot.js" />
   </head>
   <body>
     <div id="root"></div>
     <div id="geod-startup-boot" class="startup-boot">
-      <header class="startup-boot-titlebar"><span>GeoD Agent</span><div><button data-boot-window="minimize" aria-label="最小化">−</button><button data-boot-window="toggle_maximize" aria-label="最大化">□</button><button data-boot-window="close" aria-label="关闭">×</button></div></header>
-      <section class="startup-splash" role="status" aria-label="GeoD Agent">%GEOD_STARTUP_MARKUP%</section>
+      <header class="startup-boot-titlebar">
+        <button type="button" data-boot-window="minimize" aria-label="最小化"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+        <button type="button" data-boot-window="toggle_maximize" aria-label="最大化或还原"><svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1.5"/></svg></button>
+        <button type="button" data-boot-window="close" aria-label="关闭窗口并留在托盘"><svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      </header>
+      <section class="startup-splash" role="status" aria-label="正在启动 GeoD Agent">
+        <div class="startup-wordmark" aria-hidden="true">
+          <div class="startup-sign">%GEOD_STARTUP_MARKUP%</div>
+          <div class="startup-name">GeoD <span>Agent</span></div>
+        </div>
+      </section>
     </div>
     <script src="/startup-boot.js"></script>
     <script type="module" src="/src/main.tsx"></script>

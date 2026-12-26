@@ -1234,7 +1234,7 @@ impl TaskStore {
                         imagery::BundleProgress::Stage(stage) => {
                             let next = match stage {
                                 imagery::BundleStage::Downloading => JobState::Downloading,
-                                imagery::BundleStage::Processing | imagery::BundleStage::Reprojecting => JobState::Processing,
+                                imagery::BundleStage::Processing | imagery::BundleStage::Reprojecting | imagery::BundleStage::Writing => JobState::Processing,
                             };
                             if job.state != next {
                                 if let Some((completed, total)) = pending_progress.take() {
@@ -1244,8 +1244,14 @@ impl TaskStore {
                                 job = self.transition(job_id, job.state, next, None, Utc::now())
                                     .map_err(|error| imagery::CoreError::new(error.code, error.message))?;
                             }
-                            if next==JobState::Processing && request.export_options.target_crs.as_deref().is_some_and(|c|c!="EPSG:3857") {
-                                self.record_processing_stage(job_id,if stage==imagery::BundleStage::Reprojecting{"reprojecting"}else{"assembling"})
+                            if next == JobState::Processing {
+                                // Report the real worker phase even for native-CRS exports.
+                                let phase = match stage {
+                                    imagery::BundleStage::Reprojecting => "reprojecting",
+                                    imagery::BundleStage::Writing => "writing",
+                                    _ => "assembling",
+                                };
+                                self.record_processing_stage(job_id, phase)
                                     .map_err(|e|imagery::CoreError::new(e.code,e.message))?;
                             }
                         }

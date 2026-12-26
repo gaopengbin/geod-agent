@@ -53,3 +53,24 @@ test('a native streaming burst preserves the latest result with one UI notificat
   assert.equal(rootNotifications,1);assert.equal(sessionNotifications,1);
   rootOff();sessionOff();
 });
+
+test('independent saved boundary references survive a reload without copying geometry or a draft',()=>{
+ const sessions=new ConversationSessions()
+ const left=sessions.get('acct','north',conversationSessionSeed())
+ const right=sessions.get('acct','south',conversationSessionSeed())
+ left.set('boundary',{boundaryId:'north-id',geometry:{private:'no inline geometry'}})
+ right.set('boundary',{boundaryId:'south-id',geometry:{private:'no inline geometry'}})
+ left.set('draft','local unsent draft')
+ assert.doesNotMatch(JSON.stringify(left.snapshot()),/geometry|draft|south/)
+ const seed=conversationSessionSeed({...left.snapshot(),conversationId:'north'})
+ assert.equal(seed.activeBoundaryId,'north-id')
+ assert.equal(seed.restoringBoundary,true)
+ assert.equal(seed.boundary,null)
+ const restored=new ConversationSessions().get('acct','north',seed)
+ restored.set('boundary',null)
+ assert.equal(restored.snapshot().activeBoundaryId,undefined)
+ assert.equal(restored.get('restoringBoundary',true),false)
+ assert.equal(right.snapshot().activeBoundaryId,'south-id')
+ assert.equal(conversationSessionSeed({...right.snapshot(),conversationId:'south'},{generationId:'r',messages:[]}).activeBoundaryId,undefined)
+ assert.equal(sessions.get('acct-2','north').snapshot().activeBoundaryId,undefined)
+})

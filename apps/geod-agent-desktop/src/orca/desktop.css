@@ -1,0 +1,180 @@
+@import "./styles/splits.css";
+@import "./styles/drop.css";
+@import "./styles/sidebar.css";
+@import "./styles/chat.css";
+@import "./styles/commands.css";
+@import "./styles/motion.css";
+@import "./styles/task-inspector.css";
+@import "./styles/management.css";
+
+/* Geometry, split highlights and neutral swatches from Orca assets/main.css.
+   Keep the product's semantic status and GIS layer colors. See LICENSE. */
+:root {
+  --tab-strip-gap: 6px;
+  --tab-strip-inset: 6px;
+  --pill-height: 26px;
+  --divider-grab-reach: 7px;
+  --divider-hover-delay: 200ms;
+  --chat-content-max-width: 46rem;
+  --worktree-sidebar: #f5f5f5;
+  --worktree-sidebar-foreground: #0a0a0a;
+  --worktree-sidebar-accent: #eaeaea;
+  --worktree-sidebar-border: #e5e5e5;
+  --worktree-sidebar-section-divider: #d4d4d8;
+  --app-canvas: #fafafa;
+  --chat-canvas: #fff;
+  --chat-composer: #fafafa;
+  --chat-message: #f5f5f5;
+  --strip-bg-unfocused-group: var(--app-canvas);
+  --tab-active: #e6e6e6;
+  --pill-hover-mix: 5%;
+  --pill-active-unfocused-mix: 35%;
+  --split-divider: #b9b9be;
+  --split-divider-hover: #71717a;
+  --split-divider-hover-line-mix: 85%;
+  --split-divider-hover-band-mix: 6%;
+  --chart-2: #3b82f6;
+}
+html[data-theme="dark"] {
+  --worktree-sidebar: #2a2a2a;
+  --worktree-sidebar-foreground: #f0f0f0;
+  --worktree-sidebar-accent: #353535;
+  --worktree-sidebar-border: rgb(255 255 255 / .07);
+  --worktree-sidebar-section-divider: rgb(255 255 255 / .14);
+  --app-canvas: #0a0a0a;
+  --chat-canvas: #161616;
+  --chat-composer: #1e1e1e;
+  --chat-message: #242424;
+  --tab-active: #3b3b3b;
+  --pill-hover-mix: 6%;
+  --pill-active-unfocused-mix: 30%;
+  --split-divider: #71717a;
+  --split-divider-hover: #a1a1aa;
+  --split-divider-hover-line-mix: 100%;
+  --split-divider-hover-band-mix: 14%;
+}
+.app-shell.orca-shell {
+  --app-titlebar-height: 38px;
+  --app-frame: var(--worktree-sidebar);
+  --app-nav: var(--worktree-sidebar);
+  --app-text: var(--worktree-sidebar-foreground);
+  --foreground: var(--app-text);
+  --app-selected: color-mix(in srgb, var(--foreground) 10%, var(--worktree-sidebar));
+  --app-hover: color-mix(in srgb, var(--foreground) 7%, transparent);
+  --app-line: var(--worktree-sidebar-border);
+  --app-surface: var(--chat-canvas);
+  --background: var(--app-surface);
+  --card: var(--app-surface);
+  --app-subtle: var(--chat-composer);
+  --app-input: var(--chat-message);
+  --border: color-mix(in srgb, var(--foreground) 13%, var(--app-surface));
+  --app-focus-line: color-mix(in srgb, var(--foreground) 42%, var(--app-surface));
+  position: relative;
+  background: var(--app-frame);
+  color: var(--foreground);
+  font-size: 13px;
+}
+.orca-shell .app-header.custom-titlebar {
+  position: absolute; inset: 0 0 auto; z-index: 26;
+  height: var(--app-titlebar-height); padding: 0;
+  pointer-events: none; background: transparent;
+}
+.orca-shell .custom-titlebar > * { pointer-events: auto; }
+.orca-shell .custom-titlebar .brand {
+  flex: none; padding-left: 12px; width: var(--dock-nav-width);
+  height: 100%; gap: 8px; white-space: nowrap; background: var(--app-frame);
+}
+.orca-shell .custom-titlebar .brand img { width: 24px; height: 24px; }
+.orca-shell .custom-titlebar .brand strong { font-size: 13px; letter-spacing: -.018em; }
+.orca-shell .custom-titlebar .workspace-sidebar-toggle {
+  position: absolute; margin: 0; left: calc(var(--dock-nav-width) - 36px);
+  width: 28px; height: 26px; border-radius: 6px; color: var(--muted-foreground);
+}
+.orca-shell:has([data-sidebar-visible="false"]) .custom-titlebar .brand { visibility: hidden; }
+.orca-shell .dock-history {
+  display: flex; align-items: center; gap: 1px; position: absolute;
+  left: calc(var(--dock-nav-width) - 91px); color: var(--muted-foreground);
+}
+.orca-shell .dock-history > button { width: 25px; height: 25px; }
+.orca-shell .dock-history > button:disabled { opacity: .33; }
+.orca-shell:has([data-sidebar-expanded="true"]) .dock-history { left: 177px; }
+.orca-shell:has([data-sidebar-expanded="true"]) .custom-titlebar .brand { width: 268px; }
+.orca-shell:has([data-sidebar-expanded="true"]) .workspace-sidebar-toggle { left: 232px; }
+.orca-shell .custom-titlebar .header-right {
+  position: absolute; inset: 0 0 auto auto; gap: 4px;
+  height: calc(100% - 1px); background: var(--app-canvas);
+}
+.orca-shell .custom-titlebar .window-controls, .orca-shell .custom-titlebar .window-controls button {
+  height: 100%;
+}
+.orca-shell .custom-titlebar .window-controls button { width: 39px; }
+.orca-shell .custom-titlebar .preview-label { font-size: 11px; color: var(--muted-foreground); padding: 0 12px; }
+
+.orca-shell .workspace.orca-workspace {
+  display: grid; position: relative; flex: 1; width: 100%; min-height: 0;
+  grid-template-columns: var(--dock-nav-width) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr); gap: 0; padding: 0;
+  background: var(--app-frame); overflow: hidden;
+}
+.orca-shell .workspace.orca-workspace[hidden] { display: none !important; }
+.orca-workspace .tab-group-canvas {
+  grid-area: 1 / 2; display: flex; min-width: 0; min-height: 0;
+  border: 1px solid var(--worktree-sidebar-section-divider); border-right: 0; border-top: 0;
+  border-radius: 8px 0 0 8px; overflow: hidden;
+}
+.orca-workspace .geo-pane-group {
+  display: flex; flex: 1; flex-direction: column;
+  min-width: 0; min-height: 0;
+}
+.orca-workspace .geo-tab-strip {
+  height: var(--app-titlebar-height); min-width: 0; flex: none;
+  display: flex; align-items: center; padding-inline: var(--tab-strip-inset);
+  gap: 3px; user-select: none; border-bottom: 1px solid var(--app-line);
+}
+.orca-workspace .geo-tab-list { position: relative; flex: 0 1 auto; min-width: 0; }
+.orca-workspace .geo-tabs {
+  display: flex; align-items: center; gap: var(--tab-strip-gap); padding: 4px;
+  margin-inline: -4px; overflow: auto hidden; scrollbar-width: none;
+}
+.orca-workspace .geo-tab {
+  flex: none; max-width: 204px; min-width: 0; gap: 6px;
+  white-space: nowrap; touch-action: none; font-weight: 450;
+  font-size: 12px; line-height: 1.33; border-radius: 7px;
+}
+.orca-workspace .geo-tab > svg { flex: none; }
+.orca-workspace .geo-tab > button { margin-right: -4px; }
+.orca-workspace .geo-tab > span { min-width: 0; }
+.orca-workspace .geo-tab-strip > button { color: var(--muted-foreground); flex: none; width: 25px; height: 25px; }
+.orca-workspace .geo-tab-strip > button:enabled:is(:hover,[data-state="open"]) { background: var(--app-hover); color: var(--app-text); }
+/* Disabled scroll buttons must not pass a press through to the window. */
+.orca-workspace .geo-tab-strip[data-titlebar] > button:disabled { pointer-events: auto; }
+.orca-workspace .dock-drag-space { min-width: 3px; height: 100%; flex: 1; }
+.orca-workspace [data-titlebar] > .dock-drag-space { cursor: grab; }
+.orca-workspace [data-titlebar] > .dock-drag-space:active { cursor: grabbing; }
+/* One full-height grip per window, even when the tabs overflow. Other
+   groups keep their width for tabs and, on the right, window controls. */
+.orca-workspace .dock-drag-space[data-window-grip] {
+  display: grid; place-items: center; min-width: clamp(64px, 13%, 96px);
+  color: var(--muted-foreground);
+}
+.orca-workspace .dock-drag-space > svg { pointer-events: none; opacity: .6; }
+.orca-workspace .dock-drag-space:hover > svg { opacity: 1; }
+.orca-workspace .geo-tab-body { flex: 1; min-height: 0; min-width: 0; position: relative; }
+.orca-workspace .tab-group-split-resize-handle { touch-action: none; }
+.orca-shell .orca-workspace [data-geo-pane] {
+  background: var(--chat-canvas); min-width: 0; min-height: 0; flex-direction: column;
+}
+.orca-workspace [data-geo-pane][data-frame-bottom][data-frame-left] { border-bottom-left-radius: 7px; }
+.orca-workspace [data-geo-pane] > :is(.agent-primary,.map-column,.right-panel,.extension-store,.source-page,.schedules-page,.ai-channels-page) {
+  flex: 1; position: relative; width: 100%; min-width: 0; height: 100%; min-height: 0;
+  max-width: none; margin: 0; border: 0; box-shadow: none; border-radius: 0;
+}
+.orca-workspace [data-geo-pane] > .map-column { overflow: hidden; display: flex; flex-direction: column; }
+.orca-workspace [data-geo-pane] > .map-column .map-attribution { bottom: 8px; font-size: 10px; }
+.orca-workspace [data-geo-pane] > .right-panel.task-panel { padding: 0; background: var(--app-surface); }
+.orca-workspace[data-resizing="true"] { user-select: none; }
+.orca-workspace:is([data-resizing="true"],:has([data-tab-dragging="true"])) [data-geo-pane] { pointer-events: none !important; }
+.orca-shell .dock-wait { color: var(--app-warning); }
+@media (prefers-reduced-motion: reduce) {
+  .orca-workspace .panel-drag-handle-band, .orca-workspace .panel-drag-handle-band::before { transition: none; }
+}

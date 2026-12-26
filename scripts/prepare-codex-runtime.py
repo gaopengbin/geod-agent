@@ -7,13 +7,15 @@ import shutil
 import subprocess
 import urllib.request
 import zipfile
+from build_codex_ipc import paired_binary, verify_patch
 from pathlib import PurePosixPath
 
 root = Path(__file__).resolve().parents[1]
 manifest = json.loads((root / "vendor/codex-runtime-0.159.2-windows-x64.json").read_text(encoding="utf-8"))
 version = manifest["codexVersion"]
 destination = root / "apps/geod-agent-desktop/src-tauri/resources/codex"
-cache = Path(os.environ["LOCALAPPDATA"]) / "GeoD Agent/runtime-cache"
+cache = root / "artifacts/codex-runtime-cache"
+legacy_cache = Path(os.environ["LOCALAPPDATA"]) / "GeoD Agent/runtime-cache"
 destination.mkdir(parents=True, exist_ok=True)
 cache.mkdir(parents=True, exist_ok=True)
 
@@ -38,12 +40,16 @@ def save_verified(target, contents, expected):
 def node_archive():
     archive = cache / manifest["nodeArchive"].rsplit("/", 1)[-1]
     if not archive.is_file() or digest(archive) != manifest["nodeArchiveSha256"]:
+        existing = legacy_cache / archive.name
+        if existing.is_file() and digest(existing) == manifest["nodeArchiveSha256"]:
+            return existing
         save_verified(archive, fetch(manifest["nodeArchive"]), manifest["nodeArchiveSha256"])
     return archive
 
-# The pins were recorded from the accepted official releases. Verify every file,
-# including licenses, without depending on a release API or selecting a newer
-# version during a build. Missing or changed files still require matching pins.
+# Codex uses the pinned GeoD Windows IPC edition. Do not substitute the
+# upstream CLI or a system installation for this one binary. Verify every
+# other file, including the original notices, against the upstream pins.
+verify_patch(manifest["files"]["codex.exe"])
 for name, specification in manifest["files"].items():
     target = destination / name
     expected = specification["sha256"]
@@ -51,7 +57,14 @@ for name, specification in manifest["files"].items():
         print(f"Verified cached {name}", flush=True)
         continue
     local = installed_root / name if installed_root else None
-    if local and local.is_file() and digest(local) == expected:
+    if name == "codex.exe":
+        candidate = paired_binary(specification, version)
+        temporary = target.with_suffix(".exe.download")
+        shutil.copyfile(candidate, temporary)
+        if digest(temporary) != expected:
+            raise SystemExit("The local Codex IPC build changed during preparation")
+        temporary.replace(target)
+    elif local and local.is_file() and digest(local) == expected:
         shutil.copy2(local, target)
     elif "archiveMember" in specification:
         with zipfile.ZipFile(node_archive()) as bundle:

@@ -1,9 +1,9 @@
 import { useState } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
+import {WorkbenchDialog} from "./workbench-controls";
 import { Button } from "@/components/motion/button/base";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { ChevronDown, CircleAlert, Loader2, X } from "./icons";
-import { localize, t } from "./i18n";
+import { ChevronDown, Loader2 } from "./icons";
+import { t } from "./i18n";
 import { CODEX_HOOK_LABELS } from "./codex-items";
 
 interface PluginCommandHookHandler {
@@ -34,13 +34,12 @@ export function PluginHooksDialog({ review, busy, error, onClose, onSetEnabled }
   review: PluginHooksReview; busy: boolean; error: string; onClose: () => void; onSetEnabled: (enabled: boolean) => void;
 }) {
   const [approved, setApproved] = useState(false);
-  return <Dialog.Root open onOpenChange={open => { if (!open && !busy) onClose(); }}><Dialog.Portal>
-    <Dialog.Overlay className="dialog-backdrop" /><Dialog.Content className="dialog plugin-preview-dialog" aria-busy={busy}>
-      <div className="dialog-head"><div><Dialog.Title>{t("插件自动化")}</Dialog.Title><Dialog.Description>{review.displayName}</Dialog.Description></div><Button size="icon" variant="ghost" disabled={busy} aria-label={t("关闭")} onClick={onClose}><X size={18} /></Button></div>
-      <div className="dialog-body"><PluginHookList groups={review.hooks} /><p className="memory-footnote">{t("这些操作会在对应事件发生时由本机自动执行。资源变更后需重新导入并审阅；可随时停用。")}</p>
+  return <WorkbenchDialog title={t("插件自动化")} description={review.displayName}
+    width="wide" onClose={onClose} busy={busy} error={error}
+    actions={<><Button size="sm" variant="ghost" disabled={busy} onClick={onClose}>{t("取消")}</Button><Button size="sm" disabled={busy || (!review.enabled && !approved)} onClick={() => onSetEnabled(!review.enabled)}>{busy && <Loader2 size={15} className="animate-spin" />}{review.enabled ? t("停用自动化") : t("启用自动化")}</Button></>}>
+    <div className="plugin-review">
+      <PluginHookList groups={review.hooks} /><p className="memory-footnote">{t("这些操作会在对应事件发生时由本机自动执行。资源变更后需重新导入并审阅；可随时停用。")}</p>
         {!review.enabled && <label className="plugin-hook-consent"><input type="checkbox" checked={approved} disabled={busy} onChange={event => setApproved(event.target.checked)} /><span>{t("我已审阅这些自动化操作，允许随会话运行")}</span></label>}
-        {error && <div className="extension-error" role="alert"><CircleAlert size={16} /><span>{localize(error)}</span></div>}
-      </div>
-      <div className="dialog-actions"><Button size="sm" variant="ghost" disabled={busy} onClick={onClose}>{t("取消")}</Button><Button size="sm" disabled={busy || (!review.enabled && !approved)} onClick={() => onSetEnabled(!review.enabled)}>{busy && <Loader2 size={15} className="animate-spin" />}{review.enabled ? t("停用自动化") : t("启用自动化")}</Button></div>
-    </Dialog.Content></Dialog.Portal></Dialog.Root>;
+    </div>
+  </WorkbenchDialog>;
 }

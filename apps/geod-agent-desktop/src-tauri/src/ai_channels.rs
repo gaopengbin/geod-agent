@@ -46,6 +46,7 @@ impl AiChannels {
           CREATE TABLE IF NOT EXISTS generations(owner TEXT,id TEXT,body TEXT,pid INTEGER,updated INTEGER,PRIMARY KEY(owner,id));").map_err(storage)?;
         db.execute_batch("CREATE TABLE IF NOT EXISTS active_routes(owner TEXT,run TEXT PRIMARY KEY,conversation TEXT,body TEXT,pid INTEGER,created INTEGER);").map_err(storage)?;
         db.execute_batch("CREATE TABLE IF NOT EXISTS sponsored_catalog(owner TEXT PRIMARY KEY,body TEXT,updated_at TEXT);").map_err(storage)?;
+        crate::channel_retirement::init(&db).map_err(storage)?;
         Ok(db)
     }
 }
@@ -316,6 +317,7 @@ fn selection(
     owner: &str,
     conversation: &str,
 ) -> Result<RouteSnapshot, ServiceError> {
+    crate::channel_retirement::migrate(db,owner).map_err(storage)?;
     let row: Option<(String, String)> = db
         .query_row(
             "SELECT channel,model FROM selections WHERE owner=? AND conversation=?",
@@ -344,6 +346,16 @@ fn selection(
         row
     };
     resolve(db, owner, &channel, &model)
+}
+
+pub(crate) fn prepare_saved_route(app:&AppHandle,owner:&str,conversation:&str,route:RouteSnapshot)->Result<RouteSnapshot,ServiceError>{
+    if route.owner_id!=owner{return Err(error("AI_CHANNEL_OWNER","任务渠道不属于当前账号"));}
+    if route.sponsor.as_ref().is_some_and(|s|crate::channel_retirement::retired(&format!("sponsor:{}",s.id))){
+        let db=app.state::<AiChannels>().db()?;
+        crate::channel_retirement::record_route(&db,owner,conversation,route.model.as_ref().map(|m|m.id.as_str()).unwrap_or("gpt-6-luna")).map_err(storage)?;
+        return Ok(RouteSnapshot::hosted(owner));
+    }
+    Ok(route)
 }
 pub(crate) fn inherit(
     app: &AppHandle,
@@ -463,6 +475,7 @@ pub(crate) fn ai_channels_list(app: AppHandle) -> Result<Value, ServiceError> {
     let owner = owner(&app)?;
     let state = app.state::<AiChannels>();
     let db = state.db()?;
+    crate::channel_retirement::migrate(&db,&owner).map_err(storage)?;
     let mut stmt = db
         .prepare("SELECT body FROM channels WHERE owner=? ORDER BY rowid")
         .map_err(storage)?;
@@ -641,7 +654,8 @@ pub(crate) fn ai_model_selection(
         )
         .map_err(storage)?;
     }
-    // Preserve missing/disabled selection in the UI so the user can repair it.
+    // Only explicitly retired campaigns migrate; personal and other unavailable
+    // channels remain visible for repair without a silent billing change.
     let _ = selection(&db, &owner, &conversation_id);
     let row: (String, String) = db
         .query_row(
@@ -650,7 +664,15 @@ pub(crate) fn ai_model_selection(
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .map_err(storage)?;
-    Ok(json!({"channelId":row.0,"modelId":row.1}))
+    let notice=crate::channel_retirement::notice(&db,&owner,&conversation_id).map_err(storage)?;
+    Ok(json!({"channelId":row.0,"modelId":row.1,"notice":notice}))
+}
+#[tauri::command]
+pub(crate) fn ai_model_notice_ack(app:AppHandle,conversation_id:String,id:String,expected_owner:String)->Result<(),ServiceError>{
+    if uuid::Uuid::parse_str(&conversation_id).is_err()||id.len()>100{return Err(error("AI_CHANNEL_INVALID","会话标识无效"));}
+    let owner=owner(&app)?;
+    if owner!=expected_owner{return Err(error("ACCOUNT_CHANGED","GeoD 账号已切换，请重新读取提示"));}
+    crate::channel_retirement::acknowledge(&app.state::<AiChannels>().db()?,&owner,&conversation_id,&id).map_err(storage)
 }
 fn http_client(base: &str) -> Result<reqwest::Client, ServiceError> {
     let proxy = crate::network::proxy_for(base)

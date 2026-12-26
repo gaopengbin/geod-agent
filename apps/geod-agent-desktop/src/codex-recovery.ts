@@ -1,3 +1,18 @@
+/** These failures are reported only before the first model dispatch. */
+export function failedBeforeModel(code: unknown): boolean {
+  return code === 'GATEWAY_PREFLIGHT_FAILED' || code === 'CODEX_BRIDGE_UNAVAILABLE';
+}
+
+/** Native streaming already checked the original ID once on a broken
+ * transport. An uncertain response must wait for explicit review. */
+export function transportRecovery(cause: unknown): 'review'|'inspect'|'default' {
+  const code=(cause as {code?:string}|null)?.code??'';
+  if (/^GATEWAY_(?:HTTP_INTERRUPTED|SEND_INTERRUPTED|HEADER_TIMEOUT|STREAM_(?:EOF|TIMEOUT|INTERRUPTED|CONFLICT))$/.test(code)
+      || code==='CODEX_BRIDGE_PENDING') return 'review';
+  if (code==='CODEX_BRIDGE_UNAVAILABLE'||code==='CODEX_BRIDGE_INTERRUPTED'||code==='GATEWAY_CONNECT_TIMEOUT'||code==='GATEWAY_CONNECT_FAILED')return 'inspect';
+  return 'default';
+}
+
 export interface ConversationExecution {busy:boolean;runId:string|null;stopping:boolean}
 export interface RecoveryClient {
   runtimeCapabilities:()=>Promise<{conversationExecution?:boolean}>;

@@ -13,6 +13,8 @@ export interface DisplayMessage {
   id: string;
   role: "user" | "assistant" | "tool";
   content: string;
+  /** undefined indicates an older record. null means the user typed plain text. */
+  attachedBoundary?: { name: string; polygonCount: number } | null;
   resumeOfUserMessageId?: string;
   images?:ImageAttachment[];
   documents?:DocumentAttachment[];
@@ -42,8 +44,8 @@ export interface DisplayMessage {
 }
 export interface FollowupReceipt {state:'sending'|'accepted'|'failed'|'outcome-unknown'|'not-submitted';clientRequestId:string;runId?:string;conversationId?:string;result?:{text?:string;input?:string;code?:string;message?:string}}
 export interface QueuedInput{id:string;text:string;images?:ImageAttachment[];documents?:DocumentAttachment[];createdAt:string;revision?:number;editDraft?:string;delivery?:{state:'sending'|'failed'|'outcome-unknown';clientRequestId:string;runId:string;message?:string}}
-export interface SavedChat { conversationId: string; messages: AgentMessage[]; display: DisplayMessage[]; pendingId?: string; planId?: string; planIds?: string[]; unavailablePlanIds?: string[]; workspaceDirectory?: string; updatedAt?: string; completedReplyId?:string;readReplyId?:string; lastInputTokens?: number; contextCompressed?: boolean; engine?: "codex" | "legacy"; title?:string;forkFromConversationId?:string;queuedInputs?:QueuedInput[];queuePaused?:boolean;nativeRun?:{id:string;sequence:number}|null; archived?:boolean;pinned?:boolean; codexContext?: { inputTokens: number; outputTokens: number; cachedInputTokens: number; modelContextWindow: number | null } }
-export interface CompletedGeneration { messages: AgentMessage[]; display: DisplayMessage[]; planId?: string; planIds?: string[]; completedReplyId?:string;readReplyId?:string; lastInputTokens?: number; contextCompressed?: boolean; engine?: SavedChat["engine"]; codexContext?: SavedChat["codexContext"] }
+export interface SavedChat { conversationId: string; contextRevision?:string; activeBoundaryId?: string; messages: AgentMessage[]; display: DisplayMessage[]; pendingId?: string; planId?: string; planIds?: string[]; unavailablePlanIds?: string[]; workspaceDirectory?: string; updatedAt?: string; completedReplyId?:string;readReplyId?:string; lastInputTokens?: number; contextCompressed?: boolean; engine?: "codex" | "legacy"; title?:string;forkFromConversationId?:string;queuedInputs?:QueuedInput[];queuePaused?:boolean;nativeRun?:{id:string;sequence:number}|null; archived?:boolean;pinned?:boolean; codexContext?: { inputTokens: number; outputTokens: number; cachedInputTokens: number; modelContextWindow: number | null } }
+export interface CompletedGeneration { contextRevision?:string; messages: AgentMessage[]; display: DisplayMessage[]; planId?: string; planIds?: string[]; completedReplyId?:string;readReplyId?:string; lastInputTokens?: number; contextCompressed?: boolean; engine?: SavedChat["engine"]; codexContext?: SavedChat["codexContext"] }
 export interface PendingGeneration { conversationId: string; generationId: string; userId: string | null; messages: AgentMessage[]; display?: DisplayMessage[]; boundary?: BoundaryImport | null; boundaryRequired?: boolean; committed?: CompletedGeneration; engine?: "codex" | "legacy" }
 
 export const PENDING_KEY = "geod-agent-pending-generations-0.1";

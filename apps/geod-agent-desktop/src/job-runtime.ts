@@ -17,6 +17,32 @@ export function tileProgressFacts(events: JobEvent[], totalTiles: number, previo
   };
 }
 
+/** One progress reading for a selected job across its map, row and detail pane.
+ * The ledger poll and the detail poll can finish in either order. A trailing
+ * poll is not a cache recheck. A verified partial manifest is authoritative.
+ */
+export function selectedTileProgress(
+  job: Job | null,
+  events: JobEvent[],
+  total: number,
+  snapshot?: { job: Job | null; seq: number; totalTiles?: number; completedTiles?: number; checkingCache?: boolean },
+  verifiedMissing?: number,
+) {
+  const scoped = job ? events.filter(e => e.jobId === job.jobId && (e.totalTiles == null || e.totalTiles === total)) : [];
+  const observed = tileProgressFacts(scoped, total);
+  if (!job) return observed;
+  if (job.state === "completed" || (job.state === "partial" && verifiedMissing != null)) {
+    return { ...observed, completedTiles: Math.max(0, total - (verifiedMissing ?? 0)), checkingCache: false };
+  }
+  if (!snapshot?.job || snapshot.job.jobId !== job.jobId || snapshot.job.planId !== job.planId ||
+      snapshot.job.planHash !== job.planHash || (snapshot.totalTiles != null && snapshot.totalTiles !== total) ||
+      snapshot.completedTiles == null || snapshot.completedTiles > total) return observed;
+  const newer = snapshot.seq > (scoped.at(-1)?.seq ?? 0);
+  const merged = tileProgressFacts(scoped, total, snapshot);
+  if (!newer) return merged;
+  return { ...merged, checkingCache: snapshot.checkingCache ?? false, checkedTiles: undefined };
+}
+
 export function jobStatusFacts(job: Job, workerActive: boolean, events: JobEvent[], totalTiles: number) {
   const progress = tileProgressFacts(events, totalTiles);
   const total = progress.totalTiles;

@@ -43,9 +43,10 @@ export function CacheManager({ onClose }: { onClose: () => void }) {
     return () => { disposed = true; clearInterval(timer); };
   }, [operation?.operationId, operation?.state, refresh]);
   async function run(kind: "verify" | "migrate" | "relocate") {
-    if (running || action) return; setAction(true); setError("");
+    if (!canStart || (kind==="relocate" && (!preflight || preflight.blockers.length || !target.trim() || !moveOpen))) return;
+    setAction(true); setError("");
     try {
-      const operationId = await invoke<string>(kind === "relocate" ? "cache_relocation_start" : "cache_maintenance_start", kind === "relocate" ? { targetPath: target } : { action: kind });
+      const operationId = await invoke<string>(kind === "relocate" ? "cache_relocation_start" : "cache_maintenance_start", kind === "relocate" ? { targetPath: preflight!.targetPath } : { action: kind });
       setOperation(await invoke<MaintenanceStatus>("cache_maintenance_status", { operationId }));
     } catch (cause) { setError(errorMessage(cause)); } finally { setAction(false); }
   }
@@ -68,7 +69,7 @@ export function CacheManager({ onClose }: { onClose: () => void }) {
     <ScrollArea className="cache-manager-scroll"><div className="dialog-body cache-manager-body">
       {loading ? <p className="cache-helper"><Loader2 size={15} className="animate-spin" />{t("正在统计缓存…")}</p> : data && <>
         <dl className="cache-metrics"><div><dt>{t("磁盘占用")}</dt><dd>{size(data.totalBytes)}</dd></div><div><dt>{t("任务缓存")}</dt><dd>{data.jobCaches.length}<small>{t("个")}</small></dd></div><div><dt>{t("共享瓦片")}</dt><dd>{data.sharedCaches.reduce((n, row) => n + row.tileCount, 0).toLocaleString(getLocale())}<small>{t("张")}</small></dd></div></dl>
-        <div className="cache-location"><span>{t("当前保存位置")}</span><p>{inventory.directory}</p><Button variant="ghost" size="sm" disabled={!canStart} onClick={() => setMoveOpen(value => !value)}>{t("更改位置")}</Button></div>
+        <div className="cache-location"><span>{t("缓存目录")} · {t("运行中 {0} 项",{0:inventory.activeJobs.length})}</span><p>{inventory.directory}</p><Button variant="ghost" size="sm" disabled={!canStart} aria-expanded={moveOpen} onClick={() => {setMoveOpen(value => !value);setPreflight(null);}}>{t("更改位置")}</Button></div>
         <div className="cache-action-row"><div><strong>{t("检查完整性")}</strong><p>{t("核对文件大小、哈希和像素；不删除已有缓存。")}</p></div><Button size="sm" variant="outline" disabled={!canStart} onClick={() => void run("verify")}>{t("核验")}</Button></div>
         <div className="cache-action-row"><div><strong>{t("整理历史缓存")}</strong><p>{t("将可验证的历史瓦片加入对应图源的共享缓存。")}</p></div><Button size="sm" variant="outline" disabled={!canStart || !data.jobCaches.length} onClick={() => void run("migrate")}>{t("整理")}</Button></div>
         {data.sharedCaches.some(row => row.expiredTiles > 0) && <p className="cache-helper">{t("共享缓存超过 7 天会在正常下载时刷新；历史任务续传保留原瓦片。")}</p>}
@@ -76,8 +77,8 @@ export function CacheManager({ onClose }: { onClose: () => void }) {
       </>}
       {!!inventory?.activeJobs.length && <p className="cache-helper">{inventory.activeJobs.length} {t(" 个影像任务正在执行。维护和迁移将在暂停或完成后可用。")}</p>}
       {moveOpen && <section className="cache-relocation"><h3>{t("迁移缓存位置")}</h3><label className="field"><span className="field-label">{t("新的缓存目录")}</span><div className="cache-path-input"><input value={target} onChange={e => { setTarget(e.target.value); setPreflight(null); }} disabled={!canStart} placeholder={t("选择磁盘并指定新文件夹")} /><Button variant="ghost" size="icon" aria-label={t("选择缓存文件夹")} disabled={!canStart} onClick={() => void chooseFolder()}><FolderOpen size={16} /></Button></div><small>{t("将创建新目录，逐文件校验后切换；旧缓存保留在原位置。")}</small></label>
-        {preflight && <div className="cache-preflight"><p>{preflight.fileCount.toLocaleString(getLocale())} {t(" 个文件 · ")}{size(preflight.bytes)}<br />{t("目标磁盘可用 ")}{size(preflight.availableBytes)}</p>{preflight.blockers.map(text => <p key={text} className="warning-text">{text}</p>)}</div>}
-        <div className="cache-buttons"><Button variant="outline" size="sm" disabled={!canStart || !target.trim()} onClick={() => void checkTarget()}>{t("检查目标")}</Button><Button size="sm" disabled={!canStart || !preflight || preflight.blockers.length > 0} onClick={() => void run("relocate")}>{t("开始迁移")}</Button></div>
+        {preflight && <div className="cache-preflight"><p className="cache-path">{t("迁移目标")} · {preflight.targetPath}</p><p>{preflight.fileCount.toLocaleString(getLocale())} {t(" 个文件 · ")}{size(preflight.bytes)}<br />{t("目标磁盘可用 ")}{size(preflight.availableBytes)}</p>{preflight.blockers.map(text => <p key={text} className="warning-text">{text}</p>)}</div>}
+        <div className="cache-buttons"><Button variant="outline" size="sm" disabled={!canStart || !target.trim()} onClick={() => void checkTarget()}>{t("检查目标")}</Button><Button size="sm" disabled={!canStart || !preflight || preflight.blockers.length > 0} onClick={() => void run("relocate")}>{t("确认并迁移")}</Button></div>
       </section>}
       {operation && progress && <section className="cache-operation" aria-live="polite"><div className="cache-operation-head"><strong>{running ? phaseLabel[progress.phase] ?? t("处理中") : operation.state === "completed" ? t("操作完成") : operation.state === "cancelled" ? t("已取消") : t("操作未完成")}</strong>{running && <Button variant="ghost" size="sm" disabled={progress.phase === "switching"} onClick={() => void invoke("cache_maintenance_cancel", { operationId: operation.operationId }).catch(cause => setError(errorMessage(cause)))}>{t("取消")}</Button>}</div>
         {running && <div className="progress-track"><span style={{ width: `${progress.total ? Math.min(100, progress.checked / progress.total * 100) : 0}%` }} /></div>}

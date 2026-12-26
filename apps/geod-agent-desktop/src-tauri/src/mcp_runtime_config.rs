@@ -24,7 +24,7 @@ fn duration(value: f64) -> Result<Duration, AppError> {
     Ok(result)
 }
 fn env_name(name: &str) -> Result<(), AppError> {
-    if name.is_empty() || name.len()>256 || name.contains(['=', '\0', '\r', '\n']) || name.eq_ignore_ascii_case("GEOD_CODEX_BRIDGE_TOKEN") {
+    if name.is_empty() || name.len()>256 || name.contains(['=', '\0', '\r', '\n']) || name.eq_ignore_ascii_case("GEOD_CODEX_BRIDGE_TOKEN") || name.eq_ignore_ascii_case("GEOD_CODEX_PIPE_ID") {
         return Err(invalid("MCP 环境变量引用名称无效"));
     }
     Ok(())
@@ -129,7 +129,7 @@ mod tests {
         assert_eq!(settings.discovery_timeout(Duration::from_secs(2)),Duration::ZERO);
         assert!(Settings::from_plugin(&config,false).is_err());
         assert_eq!(Settings::from_plugin(&json!({"env_vars":[{"name":"TOKEN","source":"remote"}]}),true).err().unwrap().code,"PLUGIN_COMPONENT_UNSUPPORTED");
-        for config in [json!({"startup_timeout_sec":0}),json!({"tool_timeout_sec":-1}),json!({"env_http_headers":{"Host":"TOKEN"}}),json!({"bearer_token_env_var":"GEOD_CODEX_BRIDGE_TOKEN"})] {assert!(Settings::from_plugin(&config,false).is_err());}
+        for config in [json!({"startup_timeout_sec":0}),json!({"tool_timeout_sec":-1}),json!({"env_http_headers":{"Host":"TOKEN"}}),json!({"bearer_token_env_var":"GEOD_CODEX_BRIDGE_TOKEN"}),json!({"env_http_headers":{"X-Id":"geod_codex_pipe_id"}})] {assert!(Settings::from_plugin(&config,false).is_err());}
         assert!(!Settings::from_plugin(&json!({"enabled_tools":[]}),false).unwrap().allows_tool("anything"));
         let omitted=Settings::from_plugin(&json!({"env_http_headers":null,"disabled_tools":null,"startup_timeout_ms":null}),false).unwrap();assert!(omitted.allows_tool("read"));
         assert_eq!(Settings::from_plugin(&json!({"env_vars":[{"name":"PATH","source":null}]}),true).unwrap().env_vars,["PATH"]);
@@ -144,6 +144,7 @@ mod tests {
         assert!(variables.iter().any(|(name,value)|*name=="PATH" && value.is_some()));
         assert!(variables.iter().any(|(name,value)|*name=="TEMP"&&*value==Some(std::ffi::OsStr::new("explicit override"))));
         assert!(!variables.iter().any(|(name,_)|*name=="GEOD_CODEX_BRIDGE_TOKEN"));
+        assert!(Settings::from_plugin(&json!({"env_vars":["GEOD_CODEX_PIPE_ID"]}), true).is_err());
         let dir=tempfile::tempdir().unwrap();assert_eq!(settings.directory(dir.path()).unwrap(),dir.path());
         assert!(Settings{cwd:Some("missing".into()),..Settings::default()}.directory(dir.path()).is_err());
     }

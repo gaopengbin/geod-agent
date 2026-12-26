@@ -29,14 +29,19 @@ export function followNativeRun<T,E extends StreamEvent>(options:{
         if(done)return;
         if(snapshot.result){options.onConnection({state:'connected'});finish(null,snapshot.result);return;}
         if(originalResult!==undefined){options.onConnection({state:'connected'});finish(null,originalResult);return;}
-        if(snapshot.error){finish(Object.assign(new Error(snapshot.error.message),{code:snapshot.error.code}));return;}
+        if(snapshot.error){
+          // The native stream is reachable. Clear the reconnect notice even
+          // when its authoritative terminal result is a business error.
+          options.onConnection({state:'connected'});
+          finish(Object.assign(new Error(snapshot.error.message),{code:snapshot.error.code}));return;
+        }
         if(snapshot.status==='unavailable')throw Error('原执行暂时不可连接，已保存进度和请求记录。');
         for(const event of snapshot.pendingCallbacks??[])receive(event as E);
         firstFailure=0;attempt=0;lastActivity=Date.now();nextAttempt=lastActivity+(options.silenceMs??8000);options.onConnection({state:'connected'});
       }catch(error){
         if(done)return;
         if(originalResult!==undefined){finish(null,originalResult);return;}
-        if((error as {code?:string})?.code==='CODEX_RUN_NOT_FOUND'&&originalError){finish(originalError);return;}
+        if((error as {code?:string})?.code==='CODEX_RUN_NOT_FOUND'&&originalError){options.onConnection({state:'connected'});finish(originalError);return;}
         firstFailure||=Date.now();nextAttempt=Date.now()+Math.min(8000,500*2**Math.min(attempt,4));
         options.onConnection({state:'reconnecting',attempt,details:error instanceof Error?error.message:String(error)});
         if(Date.now()-firstFailure>=(options.recoveryMs??60000)){

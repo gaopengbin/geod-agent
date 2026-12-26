@@ -1,0 +1,2386 @@
+{
+  "schemaVersion": 1,
+  "description": "Built-in vector and POI data adapters plus public resource discovery channels. A channel is not a verified downloadable dataset.",
+  "entries": [
+    {
+      "id": "osm-hospitals",
+      "name": "OSM · 医院",
+      "nameEn": "OSM · Hospitals",
+      "provider": "OpenStreetMap",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "amenity",
+            "value": "hospital"
+          },
+          {
+            "key": "amenity",
+            "value": "clinic"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": [
+        "hospital",
+        "医疗",
+        "医院"
+      ]
+    },
+    {
+      "id": "osm-schools",
+      "name": "OSM · 学校",
+      "nameEn": "OSM · Schools",
+      "provider": "OpenStreetMap",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "amenity",
+            "value": "school"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": []
+    },
+    {
+      "id": "osm-universities",
+      "name": "OSM · 大学",
+      "nameEn": "OSM · Universities",
+      "provider": "OpenStreetMap",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "amenity",
+            "value": "university"
+          },
+          {
+            "key": "amenity",
+            "value": "college"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": []
+    },
+    {
+      "id": "osm-pharmacies",
+      "name": "OSM · 药店",
+      "nameEn": "OSM · Pharmacies",
+      "provider": "OpenStreetMap",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "amenity",
+            "value": "pharmacy"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": []
+    },
+    {
+      "id": "osm-restaurants",
+      "name": "OSM · 餐饮",
+      "nameEn": "OSM · Restaurants",
+      "provider": "OpenStreetMap",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "amenity",
+            "value": "restaurant"
+          },
+          {
+            "key": "amenity",
+            "value": "fast_food"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": []
+    },
+    {
+      "id": "osm-cafes",
+      "name": "OSM · 咖啡店",
+      "nameEn": "OSM · Cafes",
+      "provider": "OpenStreetMap",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "amenity",
+            "value": "cafe"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": [
+        "coffee",
+        "咖啡馆",
+        "咖啡店"
+      ]
+    },
+    {
+      "id": "osm-hotels",
+      "name": "OSM · 酒店住宿",
+      "nameEn": "OSM · Hotels",
+      "provider": "OpenStreetMap",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "tourism",
+            "value": "hotel"
+          },
+          {
+            "key": "tourism",
+            "value": "hostel"
+          },
+          {
+            "key": "tourism",
+            "value": "guest_house"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": []
+    },
+    {
+      "id": "osm-shops",
+      "name": "OSM · 商店",
+      "nameEn": "OSM · Shops",
+      "provider": "OpenStreetMap",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "shop"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": []
+    },
+    {
+      "id": "osm-supermarkets",
+      "name": "OSM · 超市",
+      "nameEn": "OSM · Supermarkets",
+      "provider": "OpenStreetMap",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "shop",
+            "value": "supermarket"
+          },
+          {
+            "key": "shop",
+            "value": "convenience"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": []
+    },
+    {
+      "id": "osm-banks",
+      "name": "OSM · 银行和 ATM",
+      "nameEn": "OSM · Banks and ATMs",
+      "provider": "OpenStreetMap",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "amenity",
+            "value": "bank"
+          },
+          {
+            "key": "amenity",
+            "value": "atm"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": []
+    },
+    {
+      "id": "osm-parking",
+      "name": "OSM · 停车场",
+      "nameEn": "OSM · Parking",
+      "provider": "OpenStreetMap",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "amenity",
+            "value": "parking"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": []
+    },
+    {
+      "id": "osm-charging",
+      "name": "OSM · 充电站",
+      "nameEn": "OSM · Charging stations",
+      "provider": "OpenStreetMap",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "amenity",
+            "value": "charging_station"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": []
+    },
+    {
+      "id": "osm-fuel",
+      "name": "OSM · 加油站",
+      "nameEn": "OSM · Fuel stations",
+      "provider": "OpenStreetMap",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "amenity",
+            "value": "fuel"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": []
+    },
+    {
+      "id": "osm-bus-stops",
+      "name": "OSM · 公交站",
+      "nameEn": "OSM · Bus stops",
+      "provider": "OpenStreetMap",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "highway",
+            "value": "bus_stop"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": []
+    },
+    {
+      "id": "osm-rail-stations",
+      "name": "OSM · 铁路和地铁站",
+      "nameEn": "OSM · Railway and metro stations",
+      "provider": "OpenStreetMap",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "railway",
+            "value": "station"
+          },
+          {
+            "key": "railway",
+            "value": "halt"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": [
+        "高铁站",
+        "火车站",
+        "地铁站",
+        "metro station"
+      ]
+    },
+    {
+      "id": "osm-attractions",
+      "name": "OSM · 景点和博物馆",
+      "nameEn": "OSM · Attractions and museums",
+      "provider": "OpenStreetMap",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "tourism",
+            "value": "attraction"
+          },
+          {
+            "key": "tourism",
+            "value": "museum"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": []
+    },
+    {
+      "id": "osm-parks",
+      "name": "OSM · 公园",
+      "nameEn": "OSM · Parks",
+      "provider": "OpenStreetMap",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "leisure",
+            "value": "park"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": []
+    },
+    {
+      "id": "osm-public-services",
+      "name": "OSM · 公共服务",
+      "nameEn": "OSM · Public services",
+      "provider": "OpenStreetMap",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "amenity",
+            "value": "police"
+          },
+          {
+            "key": "amenity",
+            "value": "fire_station"
+          },
+          {
+            "key": "amenity",
+            "value": "post_office"
+          },
+          {
+            "key": "amenity",
+            "value": "townhall"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": []
+    },
+    {
+      "id": "osm-roads",
+      "name": "OSM · 道路",
+      "nameEn": "OSM · Roads",
+      "provider": "OpenStreetMap",
+      "topic": "transport",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "highway"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": []
+    },
+    {
+      "id": "osm-buildings",
+      "name": "OSM · 建筑轮廓",
+      "nameEn": "OSM · Building footprints",
+      "provider": "OpenStreetMap",
+      "topic": "buildings",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "building"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": []
+    },
+    {
+      "id": "osm-waterways",
+      "name": "OSM · 河流与水道",
+      "nameEn": "OSM · Waterways",
+      "provider": "OpenStreetMap",
+      "topic": "water",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "waterway"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": []
+    },
+    {
+      "id": "osm-water",
+      "name": "OSM · 水体",
+      "nameEn": "OSM · Water bodies",
+      "provider": "OpenStreetMap",
+      "topic": "water",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "natural",
+            "value": "water"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": []
+    },
+    {
+      "id": "osm-landuse",
+      "name": "OSM · 土地利用",
+      "nameEn": "OSM · Land use",
+      "provider": "OpenStreetMap",
+      "topic": "land",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "landuse"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": []
+    },
+    {
+      "id": "osm-boundaries",
+      "name": "OSM · 行政边界",
+      "nameEn": "OSM · Administrative boundaries",
+      "provider": "OpenStreetMap",
+      "topic": "boundaries",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "boundary",
+            "value": "administrative"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": []
+    },
+    {
+      "id": "amap-poi",
+      "name": "高德 POI",
+      "nameEn": "Amap POI",
+      "provider": "amap",
+      "topic": "poi",
+      "region": "china",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": true,
+      "sourceCrs": "GCJ02",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://developer.amap.com/api/webservice/guide/api/search/",
+      "licence": "提供方 API 权限与条款；使用自有 Key",
+      "updatePolicy": "provider update time unknown unless supplied",
+      "notes": "本机保存 Key；支持关键词/分类和完整分页核验，达到服务截断上限会明确停止。GCJ02 近似转换至 WGS84，保留原坐标与转换说明。尚无用户 Key 的真实授权实测。",
+      "connection": {
+        "kind": "poi",
+        "tilesetUrl": "https://restapi.amap.com/v3/place/polygon",
+        "requiredQuery": [
+          "key"
+        ]
+      },
+      "plan": {
+        "kind": "poi",
+        "provider": "amap"
+      },
+      "verification": {
+        "kind": "protocol_adapter_only_requires_user_key"
+      },
+      "notesEn": "Your own Web Service key is required. Keyword/category and pagination checks are supported; capped results stop explicitly. Approximate GCJ02-to-WGS84 conversion retains original coordinates. Actual provider-authorized testing is pending a user key.",
+      "licenceEn": "Provider API permissions and terms; use your own key"
+    },
+    {
+      "id": "baidu-poi",
+      "name": "百度 POI",
+      "nameEn": "Baidu POI",
+      "provider": "baidu",
+      "topic": "poi",
+      "region": "china",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": true,
+      "sourceCrs": "GCJ02",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://lbsyun.baidu.com/docs/webapi?title=placev3/guide/webservice-placeapiV3/interfaceDocumentV3",
+      "licence": "提供方 API 权限与条款；使用自有 Key",
+      "updatePolicy": "provider update time unknown unless supplied",
+      "notes": "本机保存 Key；支持关键词/分类和完整分页核验，达到服务截断上限会明确停止。GCJ02 近似转换至 WGS84，保留原坐标与转换说明。尚无用户 Key 的真实授权实测。",
+      "connection": {
+        "kind": "poi",
+        "tilesetUrl": "https://api.map.baidu.com/place/v3/polygon",
+        "requiredQuery": [
+          "ak"
+        ]
+      },
+      "plan": {
+        "kind": "poi",
+        "provider": "baidu"
+      },
+      "verification": {
+        "kind": "protocol_adapter_only_requires_user_key"
+      },
+      "notesEn": "Your own Web Service key is required. Keyword/category and pagination checks are supported; capped results stop explicitly. Approximate GCJ02-to-WGS84 conversion retains original coordinates. Actual provider-authorized testing is pending a user key.",
+      "licenceEn": "Provider API permissions and terms; use your own key"
+    },
+    {
+      "id": "natural-earth-cities",
+      "name": "Natural Earth · 全球城市",
+      "nameEn": "Natural Earth · Populated places",
+      "provider": "Natural Earth",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://www.naturalearthdata.com/",
+      "licence": "Public domain",
+      "updatePolicy": "pinned v5.1.2, not a current business listing",
+      "sourceRelease": "v5.1.2",
+      "requiresRuntime": "gis-vector",
+      "notes": "世界主要城市和聚落标注点（v5.1.2），不是商户 POI，也不能代表全部城镇。",
+      "plan": {
+        "kind": "online",
+        "sourceUrl": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_populated_places.geojson",
+        "sourceCrs": "EPSG:4326"
+      },
+      "notesEn": "Major populated-place label points, pinned v5.1.2. These are not business POIs or a complete inventory of settlements.",
+      "verification": {
+        "checkedAt": "2026-11-06",
+        "kind": "dataset_read",
+        "status": 200,
+        "featureCount": 7342
+      },
+      "snapshot": {
+        "version": "v5.1.2"
+      }
+    },
+    {
+      "id": "natural-earth-countries",
+      "name": "Natural Earth · 国家边界",
+      "nameEn": "Natural Earth · Country boundaries",
+      "provider": "Natural Earth",
+      "topic": "boundaries",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://www.naturalearthdata.com/",
+      "licence": "Public domain",
+      "updatePolicy": "pinned v5.1.2, not a current business listing",
+      "sourceRelease": "v5.1.2",
+      "requiresRuntime": "gis-vector",
+      "notes": "小比例尺国家/地区边界。源文件含少量无效面；所选范围命中时会明确要求修复或换源，不静默修改边界。",
+      "plan": {
+        "kind": "online",
+        "sourceUrl": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_110m_admin_0_countries.geojson",
+        "sourceCrs": "EPSG:4326"
+      },
+      "notesEn": "Small-scale country boundaries. A few source geometries are invalid; affected selections stop explicitly for repair or an alternative source. Boundaries are not silently repaired.",
+      "verification": {
+        "checkedAt": "2026-11-06",
+        "kind": "dataset_read",
+        "status": 200,
+        "featureCount": 177
+      },
+      "snapshot": {
+        "version": "v5.1.2"
+      }
+    },
+    {
+      "id": "natural-earth-lakes",
+      "name": "Natural Earth · 湖泊",
+      "nameEn": "Natural Earth · Lakes",
+      "provider": "Natural Earth",
+      "topic": "water",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://www.naturalearthdata.com/",
+      "licence": "Public domain",
+      "updatePolicy": "pinned v5.1.2, not a current business listing",
+      "sourceRelease": "v5.1.2",
+      "requiresRuntime": "gis-vector",
+      "notes": "小比例尺主要湖泊、水库面，适合区域制图，不代表全部小型水体。",
+      "plan": {
+        "kind": "online",
+        "sourceUrl": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_110m_lakes.geojson",
+        "sourceCrs": "EPSG:4326"
+      },
+      "notesEn": "Major lake and reservoir polygons for small-scale cartography; not an inventory of every small water body.",
+      "verification": {
+        "checkedAt": "2026-11-06",
+        "kind": "unverified_transport",
+        "status": null,
+        "featureCount": null
+      },
+      "snapshot": {
+        "version": "v5.1.2"
+      }
+    },
+    {
+      "id": "natural-earth-rivers",
+      "name": "Natural Earth · 河流",
+      "nameEn": "Natural Earth · Rivers",
+      "provider": "Natural Earth",
+      "topic": "water",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://www.naturalearthdata.com/",
+      "licence": "Public domain",
+      "updatePolicy": "pinned v5.1.2, not a current business listing",
+      "sourceRelease": "v5.1.2",
+      "requiresRuntime": "gis-vector",
+      "notes": "小比例尺主要河流及湖泊中心线，不代表城市级全部河网。",
+      "plan": {
+        "kind": "online",
+        "sourceUrl": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_110m_rivers_lake_centerlines.geojson",
+        "sourceCrs": "EPSG:4326"
+      },
+      "notesEn": "Major rivers and lake centerlines for small-scale cartography; not a complete local water network.",
+      "verification": {
+        "checkedAt": "2026-11-06",
+        "kind": "dataset_read",
+        "status": 200,
+        "featureCount": 13
+      },
+      "snapshot": {
+        "version": "v5.1.2"
+      }
+    },
+    {
+      "id": "overture",
+      "name": "Overture Maps · Places 与全球要素",
+      "nameEn": "Overture Maps · Places and global features",
+      "provider": "Overture",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "channel",
+      "requiresKey": false,
+      "sourceCrs": "inspect_selected_dataset",
+      "formats": [
+        "geoparquet",
+        "geojson",
+        "pmtiles"
+      ],
+      "resourceUrl": "https://docs.overturemaps.org/getting-data/",
+      "licence": "release-dependent",
+      "updatePolicy": "inspect_selected_dataset",
+      "notes": "数据集需按发布版本和区域选择；云 GeoParquet 读取组件尚未内置，不把展示瓦片当作完整 Places 数据。",
+      "plan": null,
+      "notesEn": "Choose a release and area. Cloud GeoParquet reading is not bundled in this version. Inspection tiles are not a complete Places extract.",
+      "verification": {
+        "checkedAt": "2026-11-06",
+        "kind": "resource_page",
+        "status": 200,
+        "featureCount": null
+      }
+    },
+    {
+      "id": "geonames",
+      "name": "GeoNames · 地名与设施点",
+      "nameEn": "GeoNames · Place names and points",
+      "provider": "GeoNames",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "channel",
+      "requiresKey": false,
+      "sourceCrs": "inspect_selected_dataset",
+      "formats": [
+        "tsv",
+        "zip"
+      ],
+      "resourceUrl": "https://download.geonames.org/export/dump/",
+      "licence": "CC BY 4.0",
+      "updatePolicy": "inspect_selected_dataset",
+      "notes": "公开地名、城镇及分类设施点；选择国家/数据包后核对 feature code、更新时间和字段。",
+      "plan": null,
+      "notesEn": "Public place names, settlements and classified facilities. Select a country/data file and verify feature codes, fields and update time.",
+      "verification": {
+        "checkedAt": "2026-11-06",
+        "kind": "resource_page",
+        "status": 200,
+        "featureCount": null
+      }
+    },
+    {
+      "id": "geoboundaries",
+      "name": "geoBoundaries · 全球行政边界",
+      "nameEn": "geoBoundaries · Administrative boundaries",
+      "provider": "geoBoundaries",
+      "topic": "boundaries",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "channel",
+      "requiresKey": false,
+      "sourceCrs": "inspect_selected_dataset",
+      "formats": [
+        "geojson",
+        "shapefile"
+      ],
+      "resourceUrl": "https://www.geoboundaries.org/api.html",
+      "licence": "gbOpen CC BY 4.0; other collections vary",
+      "updatePolicy": "inspect_selected_dataset",
+      "notes": "按国家 ISO3 与 ADM 级别选具体 gbOpen 数据，核对 API 返回的数据年份、许可和坐标系。",
+      "plan": null,
+      "notesEn": "Select an ISO3 country and ADM level in gbOpen. Verify the dataset year, licence, CRS and actual download URL.",
+      "verification": {
+        "checkedAt": "2026-11-06",
+        "kind": "resource_page",
+        "status": 200,
+        "featureCount": null
+      }
+    },
+    {
+      "id": "geofabrik",
+      "name": "Geofabrik · OSM 区域离线包",
+      "nameEn": "Geofabrik · Regional OSM extracts",
+      "provider": "Geofabrik",
+      "topic": "all",
+      "region": "global",
+      "checkedAt": "2026-11-07",
+      "mode": "channel",
+      "requiresKey": false,
+      "sourceCrs": "inspect_selected_dataset",
+      "formats": [
+        "osm.pbf",
+        "gpkg.zip",
+        "shapefile.zip"
+      ],
+      "resourceUrl": "https://download.geofabrik.de/",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "inspect_selected_dataset",
+      "notes": "通过区域目录选择官方离线包，按已确认范围提取路网和 POI；支持续传、校验、解包和 GPKG/SHP 交付。源包更新日期不等于每条要素日期；标准包不是完整原始标签。",
+      "plan": null,
+      "notesEn": "Choose an official regional extract, then locally select roads/POI with resumable transfer, archive checks and verified GPKG/SHP delivery. Standard packages do not contain every raw OSM tag.",
+      "verification": {
+        "checkedAt": "2026-11-06",
+        "kind": "resource_page",
+        "status": 200,
+        "featureCount": null
+      }
+    },
+    {
+      "id": "geofabrik-auto-roads",
+      "name": "Geofabrik · 按范围自动匹配路网",
+      "nameEn": "Geofabrik · Automatically matched Roads",
+      "provider": "Geofabrik",
+      "topic": "transport",
+      "region": "global",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "gpkg",
+        "shapefile",
+        "geojson"
+      ],
+      "resourceUrl": "https://download.geofabrik.de/",
+      "licence": "ODbL; © OpenStreetMap contributors; extract © Geofabrik",
+      "checkedAt": "2026-11-07",
+      "updatePolicy": "freeze_official_package_before_approval",
+      "notes": "按已确认的城市边界或跨区域范围自动匹配官方源包。统一确认，缓存复用，跨包去重合并；冲突明确报告，不静默丢失。",
+      "notesEn": "Match the confirmed city or cross-region geometry to official packages. One approval, cached sources, verified cross-package merge; conflicting objects stop explicitly.",
+      "requiresRuntime": "gis-vector",
+      "aliases": [
+        "城市",
+        "国内",
+        "全球",
+        "自动匹配",
+        "跨省",
+        "跨包",
+        "city",
+        "cross-region"
+      ],
+      "plan": {
+        "kind": "regional",
+        "regionId": "auto",
+        "packageFormat": "gpkg",
+        "datasets": [
+          "roads"
+        ]
+      },
+      "verification": {
+        "kind": "unverified_transport",
+        "status": null
+      }
+    },
+    {
+      "id": "geofabrik-auto-pois",
+      "name": "Geofabrik · 按范围自动匹配POI",
+      "nameEn": "Geofabrik · Automatically matched POI",
+      "provider": "Geofabrik",
+      "topic": "poi",
+      "region": "global",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "gpkg",
+        "shapefile",
+        "geojson"
+      ],
+      "resourceUrl": "https://download.geofabrik.de/",
+      "licence": "ODbL; © OpenStreetMap contributors; extract © Geofabrik",
+      "checkedAt": "2026-11-07",
+      "updatePolicy": "freeze_official_package_before_approval",
+      "notes": "按已确认的城市边界或跨区域范围自动匹配官方源包。统一确认，缓存复用，跨包去重合并；冲突明确报告，不静默丢失。",
+      "notesEn": "Match the confirmed city or cross-region geometry to official packages. One approval, cached sources, verified cross-package merge; conflicting objects stop explicitly.",
+      "requiresRuntime": "gis-vector",
+      "aliases": [
+        "城市",
+        "国内",
+        "全球",
+        "自动匹配",
+        "跨省",
+        "跨包",
+        "city",
+        "cross-region"
+      ],
+      "plan": {
+        "kind": "regional",
+        "regionId": "auto",
+        "packageFormat": "gpkg",
+        "datasets": [
+          "pois"
+        ]
+      },
+      "verification": {
+        "kind": "unverified_transport",
+        "status": null
+      }
+    },
+    {
+      "id": "bbbike",
+      "name": "BBBike · 城市与自选范围导出",
+      "nameEn": "BBBike · City and area extracts",
+      "provider": "BBBike",
+      "topic": "all",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "channel",
+      "requiresKey": false,
+      "sourceCrs": "inspect_selected_dataset",
+      "formats": [
+        "osm.pbf",
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://extract.bbbike.org/",
+      "licence": "dataset-dependent; OSM ODbL",
+      "updatePolicy": "inspect_selected_dataset",
+      "notes": "公开区域提取渠道；需要在站点选择实际区域、格式和生成结果，再核对文件。",
+      "plan": null,
+      "notesEn": "Public city and custom-area extracts. Choose an area and output format on the site, then inspect the generated dataset.",
+      "verification": {
+        "checkedAt": "2026-11-06",
+        "kind": "resource_page",
+        "status": 200,
+        "featureCount": null
+      }
+    },
+    {
+      "id": "hdx",
+      "name": "HDX · 人道与公共设施数据",
+      "nameEn": "HDX · Humanitarian and facilities data",
+      "provider": "HDX",
+      "topic": "all",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "channel",
+      "requiresKey": false,
+      "sourceCrs": "inspect_selected_dataset",
+      "formats": [
+        "geojson",
+        "shapefile",
+        "csv",
+        "gpkg"
+      ],
+      "resourceUrl": "https://data.humdata.org/",
+      "licence": "dataset-dependent",
+      "updatePolicy": "inspect_selected_dataset",
+      "notes": "公开共享目录，按数据集检查下载链接、覆盖、更新日期、访问条件和许可。",
+      "plan": null,
+      "notesEn": "Public shared-data catalog. Check each selected dataset URL, coverage, date, licence and access conditions. Automated page access may be restricted.",
+      "verification": {
+        "checkedAt": "2026-11-06",
+        "kind": "unverified_transport",
+        "status": 444,
+        "featureCount": null
+      }
+    },
+    {
+      "id": "arcgis-hub",
+      "name": "ArcGIS Hub · 公开要素服务",
+      "nameEn": "ArcGIS Hub · Open feature services",
+      "provider": "ArcGIS Hub",
+      "topic": "all",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "channel",
+      "requiresKey": false,
+      "sourceCrs": "inspect_selected_dataset",
+      "formats": [
+        "arcgis",
+        "geojson",
+        "csv",
+        "shapefile"
+      ],
+      "resourceUrl": "https://hub.arcgis.com/search",
+      "licence": "dataset-dependent",
+      "updatePolicy": "inspect_selected_dataset",
+      "notes": "选择公开 FeatureServer 图层；沿用本机服务发现、分页及坐标系检查，不默认所有服务都公开。",
+      "plan": null,
+      "notesEn": "Choose a public FeatureServer layer. Native service discovery, pagination and CRS checks apply; not every service is public.",
+      "verification": {
+        "checkedAt": "2026-11-06",
+        "kind": "resource_page",
+        "status": 200,
+        "featureCount": null
+      }
+    },
+    {
+      "id": "datav-china",
+      "name": "阿里云 DataV · 中国行政区划",
+      "nameEn": "Alibaba DataV · China boundaries",
+      "provider": "DataV",
+      "topic": "boundaries",
+      "region": "china",
+      "checkedAt": "2026-11-06",
+      "mode": "channel",
+      "requiresKey": false,
+      "sourceCrs": "inspect_selected_dataset",
+      "formats": [
+        "geojson"
+      ],
+      "resourceUrl": "https://datav.aliyun.com/portal/school/atlas/area_selector",
+      "licence": "provider terms; dataset-dependent",
+      "updatePolicy": "inspect_selected_dataset",
+      "notes": "公开展示数据渠道；先核对具体区域文件、坐标系与更新情况，不默认当作测绘级或最新行政边界。",
+      "plan": null,
+      "notesEn": "Public administrative display data. Check the actual regional file, CRS and update date; do not assume survey accuracy or current boundaries.",
+      "verification": {
+        "checkedAt": "2026-11-06",
+        "kind": "resource_page",
+        "status": 200,
+        "featureCount": null
+      }
+    },
+    {
+      "id": "areacity",
+      "name": "AreaCity · 中国行政区划与边界",
+      "nameEn": "AreaCity · China administrative data",
+      "provider": "AreaCity",
+      "topic": "boundaries",
+      "region": "china",
+      "checkedAt": "2026-11-06",
+      "mode": "channel",
+      "requiresKey": false,
+      "sourceCrs": "inspect_selected_dataset",
+      "formats": [
+        "json",
+        "csv",
+        "geojson"
+      ],
+      "resourceUrl": "https://github.com/xiangyuecn/AreaCity-JsSpider-StatsGov",
+      "licence": "inspect selected file licence",
+      "updatePolicy": "inspect_selected_dataset",
+      "notes": "公开共享项目；按具体数据文件检查日期、来源与坐标系，下载数据不执行仓库脚本。",
+      "plan": null,
+      "notesEn": "Public community project. Check the specific data file, source, date and CRS. Download data without executing repository scripts.",
+      "verification": {
+        "checkedAt": "2026-11-06",
+        "kind": "resource_page",
+        "status": 200,
+        "featureCount": null
+      }
+    },
+    {
+      "id": "open-data-directories",
+      "name": "Awesome Public Datasets · 地理空间目录",
+      "nameEn": "Awesome Public Datasets · Geospatial catalog",
+      "provider": "Community",
+      "topic": "all",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "channel",
+      "requiresKey": false,
+      "sourceCrs": "inspect_selected_dataset",
+      "formats": [
+        "varies"
+      ],
+      "resourceUrl": "https://github.com/awesomedata/awesome-public-datasets#gis",
+      "licence": "dataset-dependent",
+      "updatePolicy": "inspect_selected_dataset",
+      "notes": "社区共享索引；链接仅用于发现候选，具体数据须重新核对，不自动执行外部代码。",
+      "plan": null,
+      "notesEn": "Community data index. Links are discovery candidates. Recheck each actual dataset; do not execute external code.",
+      "verification": {
+        "checkedAt": "2026-11-06",
+        "kind": "resource_page",
+        "status": 200,
+        "featureCount": null
+      }
+    },
+    {
+      "id": "osm-doctors",
+      "name": "OpenStreetMap · 诊所与医生",
+      "nameEn": "OpenStreetMap · Doctors and clinics",
+      "provider": "OpenStreetMap",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "amenity",
+            "value": "doctors"
+          },
+          {
+            "key": "healthcare",
+            "value": "doctor"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": [
+        "clinic",
+        "医疗",
+        "诊所"
+      ]
+    },
+    {
+      "id": "osm-dentists",
+      "name": "OpenStreetMap · 牙科",
+      "nameEn": "OpenStreetMap · Dentists",
+      "provider": "OpenStreetMap",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "amenity",
+            "value": "dentist"
+          },
+          {
+            "key": "healthcare",
+            "value": "dentist"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": [
+        "牙医",
+        "口腔"
+      ]
+    },
+    {
+      "id": "osm-fire-stations",
+      "name": "OpenStreetMap · 消防站",
+      "nameEn": "OpenStreetMap · Fire stations",
+      "provider": "OpenStreetMap",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "amenity",
+            "value": "fire_station"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": [
+        "消防",
+        "firefighter"
+      ]
+    },
+    {
+      "id": "osm-police",
+      "name": "OpenStreetMap · 警务设施",
+      "nameEn": "OpenStreetMap · Police facilities",
+      "provider": "OpenStreetMap",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "amenity",
+            "value": "police"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": [
+        "警察",
+        "派出所"
+      ]
+    },
+    {
+      "id": "osm-libraries",
+      "name": "OpenStreetMap · 图书馆",
+      "nameEn": "OpenStreetMap · Libraries",
+      "provider": "OpenStreetMap",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "amenity",
+            "value": "library"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": [
+        "图书",
+        "library"
+      ]
+    },
+    {
+      "id": "osm-toilets",
+      "name": "OpenStreetMap · 公共厕所",
+      "nameEn": "OpenStreetMap · Public toilets",
+      "provider": "OpenStreetMap",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "amenity",
+            "value": "toilets"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": [
+        "卫生间",
+        "restroom",
+        "washroom"
+      ]
+    },
+    {
+      "id": "osm-museums",
+      "name": "OpenStreetMap · 博物馆",
+      "nameEn": "OpenStreetMap · Museums",
+      "provider": "OpenStreetMap",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "tourism",
+            "value": "museum"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": [
+        "展馆",
+        "museum"
+      ]
+    },
+    {
+      "id": "osm-sports",
+      "name": "OpenStreetMap · 体育设施",
+      "nameEn": "OpenStreetMap · Sports facilities",
+      "provider": "OpenStreetMap",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "leisure",
+            "value": "sports_centre"
+          },
+          {
+            "key": "leisure",
+            "value": "stadium"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": [
+        "体育馆",
+        "运动场",
+        "stadium"
+      ]
+    },
+    {
+      "id": "osm-playgrounds",
+      "name": "OpenStreetMap · 儿童游乐场",
+      "nameEn": "OpenStreetMap · Playgrounds",
+      "provider": "OpenStreetMap",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "leisure",
+            "value": "playground"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": [
+        "儿童",
+        "playground"
+      ]
+    },
+    {
+      "id": "osm-recycling",
+      "name": "OpenStreetMap · 回收设施",
+      "nameEn": "OpenStreetMap · Recycling facilities",
+      "provider": "OpenStreetMap",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "amenity",
+            "value": "recycling"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": [
+        "回收",
+        "垃圾分类"
+      ]
+    },
+    {
+      "id": "osm-railways",
+      "name": "OpenStreetMap · 铁路与轨道线路",
+      "nameEn": "OpenStreetMap · Railway and transit lines",
+      "provider": "OpenStreetMap",
+      "topic": "transport",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "railway",
+            "value": "rail"
+          },
+          {
+            "key": "railway",
+            "value": "light_rail"
+          },
+          {
+            "key": "railway",
+            "value": "subway"
+          },
+          {
+            "key": "railway",
+            "value": "tram"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": [
+        "铁路",
+        "地铁线路",
+        "railroad"
+      ]
+    },
+    {
+      "id": "osm-industrial",
+      "name": "OpenStreetMap · 工业用地",
+      "nameEn": "OpenStreetMap · Industrial land use",
+      "provider": "OpenStreetMap",
+      "topic": "land",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Overpass_API",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "保留 OSM 原始点、线、面及标签，覆盖与字段由社区贡献。类别条件为“或”，支持再叠加必需标签与名称包含筛选；不代表现实设施全量。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "landuse",
+            "value": "industrial"
+          }
+        ]
+      },
+      "notesEn": "Preserves original OSM geometry and tags. Category selectors are ORed; required tags and a literal primary-name filter can narrow the selection. Coverage depends on contributors, not a real-world census.",
+      "aliases": [
+        "工业园",
+        "industrial"
+      ]
+    },
+    {
+      "id": "natural-earth-airports",
+      "name": "Natural Earth · 全球机场",
+      "nameEn": "Natural Earth · Airports",
+      "provider": "Natural Earth",
+      "topic": "transport",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://www.naturalearthdata.com/",
+      "licence": "Public domain",
+      "updatePolicy": "pinned v5.1.2, not a current business listing",
+      "sourceRelease": "v5.1.2",
+      "requiresRuntime": "gis-vector",
+      "notes": "小比例尺制图用的机场位置点，保留源名称与实际编码字段，不是完整机场名录或实时运行信息。",
+      "plan": {
+        "kind": "online",
+        "sourceUrl": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_airports.geojson",
+        "sourceCrs": "EPSG:4326"
+      },
+      "notesEn": "Small-scale cartographic airport points with actual source names/codes; not a complete airport inventory or live operational status.",
+      "verification": {
+        "kind": "dataset_read",
+        "checkedAt": "2026-11-06",
+        "status": 200,
+        "featureCount": 893,
+        "sha256": "28892a892f670f1cf654c62253c6169fdc2504b92c956addb4ac8224f50cebe0"
+      },
+      "aliases": [
+        "机场",
+        "airport",
+        "IATA",
+        "ICAO"
+      ],
+      "snapshot": {
+        "version": "v5.1.2"
+      },
+      "sourceBytes": 1217477
+    },
+    {
+      "id": "natural-earth-ports",
+      "name": "Natural Earth · 全球港口",
+      "nameEn": "Natural Earth · Ports",
+      "provider": "Natural Earth",
+      "topic": "transport",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://www.naturalearthdata.com/",
+      "licence": "Public domain",
+      "updatePolicy": "pinned v5.1.2, not a current business listing",
+      "sourceRelease": "v5.1.2",
+      "requiresRuntime": "gis-vector",
+      "notes": "小比例尺制图用的港口位置点，保留实际源字段，不是全部港口、码头或实时航运信息。",
+      "plan": {
+        "kind": "online",
+        "sourceUrl": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_ports.geojson",
+        "sourceCrs": "EPSG:4326"
+      },
+      "notesEn": "Small-scale cartographic port points with actual source fields; not every port or terminal and not live shipping information.",
+      "verification": {
+        "kind": "dataset_read",
+        "checkedAt": "2026-11-06",
+        "status": 200,
+        "featureCount": 1081,
+        "sha256": "c5a5028f5187a5e1b9fe7f0fab99804a8be7482099a2365d404fb7e9dd6b5457"
+      },
+      "aliases": [
+        "港口",
+        "港湾",
+        "harbour",
+        "port"
+      ],
+      "snapshot": {
+        "version": "v5.1.2"
+      },
+      "sourceBytes": 279075
+    },
+    {
+      "id": "geoboundaries-china-adm1",
+      "name": "geoBoundaries · 中国一级行政区（概化）",
+      "nameEn": "geoBoundaries · China ADM1 (simplified)",
+      "provider": "geoBoundaries",
+      "topic": "boundaries",
+      "region": "china",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://www.geoboundaries.org/api/current/gbOpen/CHN/ADM1/",
+      "licence": "geoBoundaries CC BY 4.0；原始来源：Public Domain",
+      "updatePolicy": "pinned source snapshot; represented year differs from catalog check date",
+      "sourceRelease": "v5.1.2",
+      "requiresRuntime": "gis-vector",
+      "notes": "源元数据表示年份为 2019，已固定快照；这是概化的 ADM1 数据，不直接等同于现行省/市/区县名录。保留源名称和编码，需自行核对时效及使用范围。",
+      "plan": {
+        "kind": "online",
+        "sourceUrl": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/9469f09/releaseData/gbOpen/CHN/ADM1/geoBoundaries-CHN-ADM1_simplified.geojson",
+        "sourceCrs": "EPSG:4326"
+      },
+      "notesEn": "Pinned simplified ADM1 snapshot representing 2019; do not equate it with current administrative units. Retains source names/codes; check currency and usage scope.",
+      "verification": {
+        "kind": "dataset_read",
+        "checkedAt": "2026-11-06",
+        "status": 200,
+        "featureCount": 34,
+        "sha256": "bc4afc7eacf4351ae5b3ae7a612327987ce1123cb5deb8574fb49107091c6623"
+      },
+      "licenceEn": "geoBoundaries CC BY 4.0; original source: Public Domain",
+      "aliases": [
+        "中国",
+        "省界",
+        "行政区划",
+        "ADM1"
+      ],
+      "sourceBytes": 263343,
+      "snapshot": {
+        "version": "9469f09",
+        "representedYear": "2019",
+        "geometryDetail": "simplified"
+      },
+      "datasetMetadata": {
+        "boundaryID": "CHN-ADM1-43563684",
+        "boundaryISO": "CHN",
+        "boundaryType": "ADM1",
+        "boundaryYearRepresented": "2019",
+        "boundaryLicense": "Public Domain",
+        "boundarySource": "geoBoundaries, Wikimedia Commons",
+        "gjDownloadURL": "https://github.com/wmgeolab/geoBoundaries/raw/9469f09/releaseData/gbOpen/CHN/ADM1/geoBoundaries-CHN-ADM1.geojson",
+        "simplifiedGeometryGeoJSON": "https://github.com/wmgeolab/geoBoundaries/raw/9469f09/releaseData/gbOpen/CHN/ADM1/geoBoundaries-CHN-ADM1_simplified.geojson",
+        "buildDate": "Dec 12, 2023",
+        "sourceDataUpdateDate": "Thu Jan 19 07:31:04 2023",
+        "admUnitCount": "34"
+      }
+    },
+    {
+      "id": "geoboundaries-china-adm2",
+      "name": "geoBoundaries · 中国二级行政区（概化）",
+      "nameEn": "geoBoundaries · China ADM2 (simplified)",
+      "provider": "geoBoundaries",
+      "topic": "boundaries",
+      "region": "china",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://www.geoboundaries.org/api/current/gbOpen/CHN/ADM2/",
+      "licence": "geoBoundaries CC BY 4.0；原始来源：Open Data Commons Public Domain Dedication and License (PDDL) v1.0",
+      "updatePolicy": "pinned source snapshot; represented year differs from catalog check date",
+      "sourceRelease": "v5.1.2",
+      "requiresRuntime": "gis-vector",
+      "notes": "源元数据表示年份为 2017，已固定快照；这是概化的 ADM2 数据，不直接等同于现行省/市/区县名录。保留源名称和编码，需自行核对时效及使用范围。",
+      "plan": {
+        "kind": "online",
+        "sourceUrl": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/9469f09/releaseData/gbOpen/CHN/ADM2/geoBoundaries-CHN-ADM2_simplified.geojson",
+        "sourceCrs": "EPSG:4326"
+      },
+      "notesEn": "Pinned simplified ADM2 snapshot representing 2017; do not equate it with current administrative units. Retains source names/codes; check currency and usage scope.",
+      "verification": {
+        "kind": "dataset_read",
+        "checkedAt": "2026-11-06",
+        "status": 200,
+        "featureCount": 2391,
+        "sha256": "8c7dfa8e40842f9162453d9b0b614276a48bf635559ba371c7982cb288e7b303"
+      },
+      "licenceEn": "geoBoundaries CC BY 4.0; original source: Open Data Commons Public Domain Dedication and License (PDDL) v1.0",
+      "aliases": [
+        "中国",
+        "区县",
+        "行政区划",
+        "ADM2"
+      ],
+      "sourceBytes": 7018287,
+      "snapshot": {
+        "version": "9469f09",
+        "representedYear": "2017",
+        "geometryDetail": "simplified"
+      },
+      "datasetMetadata": {
+        "boundaryID": "CHN-ADM2-17275852",
+        "boundaryISO": "CHN",
+        "boundaryType": "ADM2",
+        "boundaryYearRepresented": "2017",
+        "boundaryLicense": "Open Data Commons Public Domain Dedication and License (PDDL) v1.0",
+        "boundarySource": "National Administration of Surveying, Mapping and Geoinformation of China, Revolutionary GIS",
+        "gjDownloadURL": "https://github.com/wmgeolab/geoBoundaries/raw/9469f09/releaseData/gbOpen/CHN/ADM2/geoBoundaries-CHN-ADM2.geojson",
+        "simplifiedGeometryGeoJSON": "https://github.com/wmgeolab/geoBoundaries/raw/9469f09/releaseData/gbOpen/CHN/ADM2/geoBoundaries-CHN-ADM2_simplified.geojson",
+        "buildDate": "Dec 12, 2023",
+        "sourceDataUpdateDate": "Thu Jan 19 07:31:04 2023",
+        "admUnitCount": "2391"
+      }
+    },
+    {
+      "id": "microsoft-buildings",
+      "name": "Microsoft · 全球建筑轮廓",
+      "nameEn": "Microsoft · Global building footprints",
+      "provider": "Microsoft",
+      "topic": "buildings",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "channel",
+      "requiresKey": false,
+      "sourceCrs": "inspect_selected_dataset",
+      "formats": [
+        "geojson",
+        "csv index"
+      ],
+      "resourceUrl": "https://github.com/microsoft/GlobalMLBuildingFootprints",
+      "licence": "dataset-dependent; inspect selected dataset",
+      "updatePolicy": "inspect_selected_dataset",
+      "notes": "公开机器学习建筑轮廓，当前官方许可为 CDLA Permissive 2.0。先选具体地区文件并核对日期和许可；不是带地址的完整建筑台账。",
+      "plan": null,
+      "notesEn": "Public ML building footprints, currently under CDLA Permissive 2.0. Select an actual regional file and inspect its date and terms; not a complete address register.",
+      "verification": {
+        "kind": "reference_only",
+        "checkedAt": "2026-11-06"
+      },
+      "licenceEn": "Dataset-dependent; inspect selected dataset"
+    },
+    {
+      "id": "google-open-buildings",
+      "name": "Google · Open Buildings",
+      "nameEn": "Google · Open Buildings",
+      "provider": "Google",
+      "topic": "buildings",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "channel",
+      "requiresKey": false,
+      "sourceCrs": "inspect_selected_dataset",
+      "formats": [
+        "csv",
+        "tiles"
+      ],
+      "resourceUrl": "https://sites.research.google/open-buildings/",
+      "licence": "dataset-dependent; inspect selected dataset",
+      "updatePolicy": "inspect_selected_dataset",
+      "notes": "公开建筑检测数据，覆盖以官方版本为准。先选具体区域文件并核对许可、置信度与字段；不承诺中国覆盖或完整建筑台账。",
+      "plan": null,
+      "notesEn": "Public building detections. Verify release coverage, licence, confidence and fields for an actual regional file. China coverage and a complete building register are not promised.",
+      "verification": {
+        "kind": "reference_only",
+        "checkedAt": "2026-11-06"
+      },
+      "licenceEn": "Dataset-dependent; inspect selected dataset"
+    },
+    {
+      "id": "openaddresses",
+      "name": "OpenAddresses · 开放地址",
+      "nameEn": "OpenAddresses · Open address data",
+      "provider": "OpenAddresses",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "channel",
+      "requiresKey": false,
+      "sourceCrs": "inspect_selected_dataset",
+      "formats": [
+        "csv",
+        "zip"
+      ],
+      "resourceUrl": "https://openaddresses.io/",
+      "licence": "dataset-dependent; inspect selected dataset",
+      "updatePolicy": "inspect_selected_dataset",
+      "notes": "公开地址数据索引，不是商户 POI。需选择具体来源、查看各来源许可、时间与覆盖；本版不能直接把 ZIP/CSV 首页提交为矢量下载任务。",
+      "plan": null,
+      "notesEn": "Public address-data index, not business POIs. Select an actual source and inspect its licence, date and coverage. The current vector downloader cannot accept a ZIP/CSV index as a dataset.",
+      "verification": {
+        "kind": "reference_only",
+        "checkedAt": "2026-11-06"
+      },
+      "licenceEn": "Dataset-dependent; inspect selected dataset"
+    },
+    {
+      "id": "osm-fire-hydrants",
+      "name": "OpenStreetMap · 消防栓",
+      "nameEn": "OpenStreetMap · Fire hydrants",
+      "provider": "OpenStreetMap",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Tag:emergency%3Dfire_hydrant",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "公开 OSM 标记的消防设施，保留原始标签和几何；不保证覆盖完整或当前可用，不能代替消防部门的核实业务台账。需要完整业务设施时，请导入用户自己的图层。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "emergency",
+            "value": "fire_hydrant"
+          }
+        ]
+      },
+      "notesEn": "Public OSM-tagged fire facilities, preserving original tags and geometry. Coverage and current serviceability are not guaranteed; this does not replace a verified fire-service register. Import your own business layer for operational records.",
+      "aliases": [
+        "消火栓",
+        "消防栓",
+        "hydrant"
+      ]
+    },
+    {
+      "id": "osm-fire-suction",
+      "name": "OpenStreetMap · 消防取水点",
+      "nameEn": "OpenStreetMap · Fire water suction points",
+      "provider": "OpenStreetMap",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Tag:emergency%3Dsuction_point",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "公开 OSM 标记的消防设施，保留原始标签和几何；不保证覆盖完整或当前可用，不能代替消防部门的核实业务台账。需要完整业务设施时，请导入用户自己的图层。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "emergency",
+            "value": "suction_point"
+          }
+        ]
+      },
+      "notesEn": "Public OSM-tagged fire facilities, preserving original tags and geometry. Coverage and current serviceability are not guaranteed; this does not replace a verified fire-service register. Import your own business layer for operational records.",
+      "aliases": [
+        "消防取水",
+        "吸水点",
+        "suction"
+      ]
+    },
+    {
+      "id": "osm-fire-water",
+      "name": "OpenStreetMap · 消防水池与水罐",
+      "nameEn": "OpenStreetMap · Fire water ponds and tanks",
+      "provider": "OpenStreetMap",
+      "topic": "poi",
+      "region": "global",
+      "checkedAt": "2026-11-06",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "geojson",
+        "gpkg",
+        "shapefile"
+      ],
+      "resourceUrl": "https://wiki.openstreetmap.org/wiki/Tag:emergency%3Dfire_water_pond",
+      "licence": "ODbL; © OpenStreetMap contributors",
+      "updatePolicy": "live service timestamp when supplied",
+      "notes": "公开 OSM 标记的消防设施，保留原始标签和几何；不保证覆盖完整或当前可用，不能代替消防部门的核实业务台账。需要完整业务设施时，请导入用户自己的图层。",
+      "plan": {
+        "kind": "osm",
+        "tags": [
+          {
+            "key": "emergency",
+            "value": "water_tank"
+          },
+          {
+            "key": "emergency",
+            "value": "fire_water_pond"
+          }
+        ]
+      },
+      "notesEn": "Public OSM-tagged fire facilities, preserving original tags and geometry. Coverage and current serviceability are not guaranteed; this does not replace a verified fire-service register. Import your own business layer for operational records.",
+      "aliases": [
+        "消防水源",
+        "消防水池",
+        "消防水罐"
+      ]
+    },
+    {
+      "id": "geofabrik-yunnan-roads",
+      "name": "Geofabrik · 云南区域路网",
+      "nameEn": "Geofabrik · Yunnan Roads",
+      "provider": "Geofabrik",
+      "topic": "transport",
+      "region": "china",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "gpkg",
+        "shapefile",
+        "geojson"
+      ],
+      "resourceUrl": "https://download.geofabrik.de/asia/china/yunnan.html",
+      "licence": "ODbL; © OpenStreetMap contributors; extract © Geofabrik",
+      "checkedAt": "2026-11-07",
+      "updatePolicy": "freeze_official_package_before_approval",
+      "notes": "下载云南区域标准包，在本机按确认范围提取；保留标准字段与完整相交要素。来源版本、大小与覆盖在计划时核对；不代表现实全量。",
+      "notesEn": "Download the regional standard package, then select complete intersecting features locally. Actual version, size and coverage are checked before delivery; not a real-world census.",
+      "requiresRuntime": "gis-vector",
+      "aliases": [
+        "昆明",
+        "云南",
+        "Kunming",
+        "Yunnan",
+        "离线包"
+      ],
+      "plan": {
+        "kind": "regional",
+        "regionId": "yunnan",
+        "packageFormat": "gpkg",
+        "datasets": [
+          "roads"
+        ]
+      },
+      "verification": {
+        "kind": "regional_delivery",
+        "status": 200,
+        "checkedAt": "2026-11-07",
+        "featureCount": 89424,
+        "verifiedArea": "Kunming AreaCity 2026-04-03 boundary",
+        "verifiedOutputCrs": "EPSG:4490",
+        "sourceSnapshotId": "826b4d6c70b7dfe0a77a0d6e51ee7a87d2e1b51c3ce0fc9d61a1d2f88f23578c",
+        "note": "One actual snapshot and area verified; not a promise of all regions or live availability."
+      }
+    },
+    {
+      "id": "geofabrik-yunnan-pois",
+      "name": "Geofabrik · 云南区域POI",
+      "nameEn": "Geofabrik · Yunnan POI",
+      "provider": "Geofabrik",
+      "topic": "poi",
+      "region": "china",
+      "mode": "download",
+      "requiresKey": false,
+      "sourceCrs": "EPSG:4326",
+      "formats": [
+        "gpkg",
+        "shapefile",
+        "geojson"
+      ],
+      "resourceUrl": "https://download.geofabrik.de/asia/china/yunnan.html",
+      "licence": "ODbL; © OpenStreetMap contributors; extract © Geofabrik",
+      "checkedAt": "2026-11-07",
+      "updatePolicy": "freeze_official_package_before_approval",
+      "notes": "下载云南区域标准包，在本机按确认范围提取；保留标准字段与完整相交要素。来源版本、大小与覆盖在计划时核对；不代表现实全量。",
+      "notesEn": "Download the regional standard package, then select complete intersecting features locally. Actual version, size and coverage are checked before delivery; not a real-world census.",
+      "requiresRuntime": "gis-vector",
+      "aliases": [
+        "昆明",
+        "云南",
+        "Kunming",
+        "Yunnan",
+        "离线包"
+      ],
+      "plan": {
+        "kind": "regional",
+        "regionId": "yunnan",
+        "packageFormat": "gpkg",
+        "datasets": [
+          "pois"
+        ]
+      },
+      "verification": {
+        "kind": "regional_delivery",
+        "status": 200,
+        "checkedAt": "2026-11-07",
+        "featureCount": 22245,
+        "verifiedArea": "Kunming AreaCity 2026-04-03 boundary",
+        "verifiedOutputCrs": "EPSG:4490",
+        "sourceSnapshotId": "826b4d6c70b7dfe0a77a0d6e51ee7a87d2e1b51c3ce0fc9d61a1d2f88f23578c",
+        "note": "One actual snapshot and area verified; not a promise of all regions or live availability."
+      }
+    }
+  ]
+}

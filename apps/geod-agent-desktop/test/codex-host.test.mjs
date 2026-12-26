@@ -104,3 +104,48 @@ test('namespaced custom tools and reasoning are preserved in both directions',()
  assert.throws(()=>codexRequest({tools:[],input:[{role:'user',content:[{type:'input_image',image_url:'data:'}]}]}),/IMAGE_INVALID/);
  assert.throws(()=>codexResult({tool_calls:[{id:'x',function:{name:'invented',arguments:'{}'}}]},adapted.definitions),{code:'CODEX_TOOL_NOT_IN_REQUEST'});
 });
+
+test('a manual revision is imported once, then the real Codex thread resumes with the selected local skill', {skip:!codex,timeout:60000},async()=>{
+  const root=mkdtempSync(join(tmpdir(),'geo-rev-')), home=join(root,'home')
+  const {mkdirSync,writeFileSync}=await import('node:fs')
+  const skillDir=join(home,'skills','local-review'),skillFile=join(skillDir,'SKILL.md')
+  mkdirSync(skillDir,{recursive:true})
+  writeFileSync(skillFile,'---\nname: local-review\ndescription: Offline test for GeoD\n---\n\nCheck the field GEO_SKILL_1492.\n')
+  let listener
+  const requests=[],objectives=[]
+  const host=await createHost({
+    codex,home,toolsFile:resolve('src-tauri/codex-tools.json'),
+    receive:fn=>{listener=fn;return()=>{listener=null}},
+    emit:event=>{
+      if (event.type!=='model') return
+      // Runtime policy independently carries the authoritative objective as a
+      // developer record. It must survive without replaying the raw transcript.
+      const input=event.request.input
+      objectives.push(input.some(m=>m.role==='developer' && JSON.stringify(m).includes('ORIGINAL_THREAD_ONLY_72')))
+      requests.push(JSON.stringify(input.filter(m=>m.role!=='developer')))
+      listener({type:'response',requestId:event.requestId,value:{generationId:event.generationId,state:'settled',inputTokens:80,outputTokens:8,result:{content:requests.length===1?'OLD_ASSISTANT_ONLY_842':'local test result',toolCalls:[]}}})
+    }
+  })
+  const base={conversationId:'local-qa',workspace:root,history:[],permission:'confirmEach'}
+  const contextRevision='34c4ec09-656f-4057-9ff1-c343506d5674'
+  try {
+    const first=await host.turn({...base,input:'ORIGINAL_THREAD_ONLY_72'})
+    assert.equal(first.status,'completed')
+    const next=await host.turn({...base,contextRevision,importLocalContext:true,input:'SECOND_QUERY_873',
+      selectedSkills:[{name:'local-review',path:skillFile}],history:[{role:'user',content:'LOCAL_SUMMARY_143'}]})
+    assert.equal(next.status,'completed')
+    assert.notEqual(next.threadId,first.threadId)
+    assert.ok(objectives[1], 'local task objective survived compaction')
+    assert.doesNotMatch(requests[1],/ORIGINAL_THREAD_ONLY_72|OLD_ASSISTANT_ONLY_842/)
+    assert.match(requests[1],/LOCAL_SUMMARY_143/)
+    assert.match(requests[1],/GEO_SKILL_1492/)
+    const record=JSON.parse(readFileSync(join(home,'geod-threads.json'),'utf8'))[base.conversationId]
+    assert.equal(record.contextRevision,contextRevision)
+    assert.equal(record.id,next.threadId)
+    const last=await host.turn({...base,contextRevision,resumeThread:record,input:'LAST_QUERY_491',history:[{role:'user',content:'DO_NOT_REIMPORT'}]})
+    assert.equal(last.threadId,next.threadId)
+    assert.match(requests[2],/SECOND_QUERY_873/)
+    assert.doesNotMatch(requests[2],/DO_NOT_REIMPORT|ORIGINAL_THREAD_ONLY_72|OLD_ASSISTANT_ONLY_842/)
+    assert.equal(requests.length,3)
+  } finally {await host.close()}
+})

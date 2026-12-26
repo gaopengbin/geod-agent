@@ -24,6 +24,12 @@ pub(crate) mod plugin_hooks;
 pub(crate) mod plugin_apps;
 mod bulk_data;
 
+pub(crate) struct GisRegistration {
+    pub id: String,
+    pub enabled: bool,
+    pub tools_present: bool,
+}
+
 pub(crate) struct ExtensionState {
     path: PathBuf,
     write_lock: Mutex<()>,
@@ -38,8 +44,23 @@ impl ExtensionState {
         let facts=serde_json::json!({"connectors":store.connectors,"settings":store.connector_settings,"skills":store.skills.iter().map(|s|(&s.id,s.enabled,&s.content_sha256)).collect::<Vec<_>>()});
         Ok(format!("{:x}",Sha256::digest(facts.to_string().as_bytes())))
     }
-    pub(crate) fn gis_skill_status(&self,id:&str,owner:&str)->Option<bool>{
-        self.load().ok()?.skills.iter().find(|s|s.id==format!("gis-{owner}-{id}")).map(|s|s.enabled)
+    /// One account-scoped snapshot for the entire catalogue. A disabled tool
+    /// connector must not appear as a working skill in the other tab.
+    pub(crate) fn gis_registrations(&self, owner: &str) -> Result<BTreeMap<String, GisRegistration>, AppError> {
+        let store = visible_to(self.load()?, Some(owner));
+        let prefix = format!("gis-{owner}-");
+        let mut registrations = BTreeMap::new();
+        for skill in &store.skills {
+            let Some(feature) = skill.id.strip_prefix(&prefix) else { continue };
+            let id = format!("{}-tools", skill.id);
+            let connector = store.connectors.iter().find(|tool| tool.id == id && tool.url == format!("gis:{feature}"));
+            registrations.insert(feature.to_owned(), GisRegistration {
+                id: skill.id.clone(),
+                enabled: skill.enabled && connector.is_some_and(|tool| tool.enabled),
+                tools_present: connector.is_some(),
+            });
+        }
+        Ok(registrations)
     }
     pub(crate) fn install_gis_skill(&self,feature:&crate::gis_components::Feature,owner:&str)->Result<(),AppError>{
         self.update(|store|{
@@ -156,7 +177,9 @@ impl ExtensionState {
         // headers nor process arguments/environment in its config or prompt.
         let servers: Vec<Value> = store.connectors.iter().filter(|item| item.enabled && item.transport == ConnectorTransport::Http && !store.connector_settings.contains_key(&item.id))
             .map(|item| serde_json::json!({"name":format!("geod_{}", item.id.replace('-', "_")),"url":item.url})).collect();
-        Ok(serde_json::json!({"skillDirectories":[],"selectedSkills":[],"mcpServers":servers,"pluginHooks":plugin_hooks::export(self,&store)?}))
+        let enabled_skills: Vec<Value> = store.skills.iter().filter(|item| item.enabled)
+            .map(|skill| serde_json::json!({"name":skill.name,"path":root.join(&skill.name).join("SKILL.md")})).collect();
+        Ok(serde_json::json!({"skillDirectories":[],"selectedSkills":[],"enabledSkills":enabled_skills,"mcpServers":servers,"pluginHooks":plugin_hooks::export(self,&store)?}))
     }
 
     fn update(
@@ -2578,7 +2601,16 @@ mod tests {
         state.install_gis_skill(feature,"account-a").unwrap();state.install_gis_skill(feature,"account-a").unwrap();
         let store=state.load().unwrap();assert_eq!(store.skills.iter().filter(|s|s.name==feature.id).count(),1);
         assert_eq!(store.connectors.iter().filter(|c|c.url=="gis:gis-vector-analysis").count(),1);
-        assert_eq!(state.gis_skill_status(feature.id,"account-a"),Some(true));assert_eq!(state.gis_skill_status(feature.id,"account-b"),None);
+        let registration = state.gis_registrations("account-a").unwrap();
+        let entry = &registration[feature.id];
+        assert!(entry.enabled && entry.tools_present);
+        assert!(state.gis_registrations("account-b").unwrap().is_empty());
+        let id = format!("{}-tools", entry.id);
+        state.update(|store| {store.connectors.iter_mut().find(|c|c.id==id).unwrap().enabled=false; Ok(())}).unwrap();
+        let registration = state.gis_registrations("account-a").unwrap();
+        assert!(!registration[feature.id].enabled && registration[feature.id].tools_present);
+        state.update(|store| {store.connectors.retain(|c|c.id!=id); Ok(())}).unwrap();
+        assert!(!state.gis_registrations("account-a").unwrap()[feature.id].tools_present);
         assert!(!visible_to(store,Some("account-b")).skills.iter().any(|s|s.name==feature.id));
         assert!(feature.tools.contains(&"vector_clip"));assert!(!feature.tools.contains(&"raster_convert"));
     }

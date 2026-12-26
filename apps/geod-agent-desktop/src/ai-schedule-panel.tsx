@@ -12,6 +12,15 @@ const states:Record<string,string>={queued:"排队中",running:"执行中",waiti
 const date=(value:string)=>new Date(value).toLocaleString(getLocale(),{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",hour12:false});
 const future=()=>{const value=new Date(Date.now()+5*60000);return new Date(value.getTime()-value.getTimezoneOffset()*60000).toISOString().slice(0,16);};
 export function AiSchedulePanel({conversationId,createOnly=false,scheduleId,onChanged}:{conversationId:string;createOnly?:boolean;scheduleId?:string;onChanged?:()=>void}){
+  const [permission,setPermission]=useState<string>();
+  useEffect(()=>{
+    let current=true;
+    setPermission(undefined);
+    if(createOnly)void api.workspaceGet(conversationId).then(workspace=>{
+      if(current)setPermission(workspace.permission);
+    }).catch(()=>{});
+    return ()=>{current=false;};
+  },[conversationId,createOnly]);
   const currentConversation=useRef(conversationId);currentConversation.current=conversationId;
   const [data,setData]=useState(initial),[editing,setEditing]=useState(createOnly),[name,setName]=useState(""),[prompt,setPrompt]=useState(""),[time,setTime]=useState(future),[repeat,setRepeat]=useState("once"),[busy,setBusy]=useState(false),[error,setError]=useState("");
   const [selected,setSelected]=useState<{run:AiScheduledRun;events:Record<string,unknown>[]} |null>(null);
@@ -25,7 +34,10 @@ export function AiSchedulePanel({conversationId,createOnly=false,scheduleId,onCh
       <label>{t("执行指令")}<textarea required rows={4} maxLength={60000} value={prompt} placeholder={t("例如：每天检查工作区里的数据，汇总新增文件及范围")} onChange={e=>setPrompt(e.target.value)}/></label>
       <label>{t("开始时间")}<input required type="datetime-local" value={time} onChange={e=>setTime(e.target.value)}/></label>
       <Select.Root value={repeat} onValueChange={setRepeat}><Select.Trigger className="select-trigger" aria-label={t("AI 重复频率")}><Select.Value/><Select.Icon><ChevronDown size={15}/></Select.Icon></Select.Trigger><Select.Portal><Select.Content className="select-content" position="popper" sideOffset={6}><Select.Viewport>{[{value:"once",label:"仅一次"},{value:"3600",label:"每小时"},{value:"86400",label:"每天"},{value:"604800",label:"每周"}].map(v=><Select.Item className="select-item" value={v.value} key={v.value}><Select.ItemText>{t(v.label)}</Select.ItemText></Select.Item>)}</Select.Viewport></Select.Content></Select.Portal></Select.Root>
-      <p>{t("沿用当前工作区权限。需要输入、确认或地图视图时暂停本次执行；AI 用量正常计入账号。")}</p><Button type="submit" size="sm" disabled={busy}>{busy?t("保存中…"):t("保存 AI 定时任务")}</Button>
+      <p>{t("调用模型和本机工具，按所选渠道计量。需要输入、确认或地图视图时暂停本次执行。")}</p>
+      <div className="schedule-save"><span>{Number.isFinite(Date.parse(time)) ? t("下次 {0}",{0:date(time)}) : t("设置开始时间")} · {permission==="fullAccess"?t("完全访问"):permission==="confirmEach"?t("每次确认"):t("沿用工作区权限")}</span>
+        <Button type="submit" size="sm" disabled={busy || !Number.isFinite(Date.parse(time))}>{busy?t("保存中…"):t("保存 AI 定时任务")}</Button>
+      </div>
     </form>}
     {!createOnly&&<div className="schedule-list">{data.schedules.filter(schedule=>!scheduleId||schedule.scheduleId===scheduleId).map(schedule=>{const runs=data.runs.filter(run=>run.scheduleId===schedule.scheduleId),latest=runs[0];return <div className="schedule-item" key={schedule.scheduleId}><div className="schedule-item-caption"><strong>{schedule.name}</strong><Button variant="ghost" size="sm" disabled={busy} onClick={()=>void action(()=>api.aiSchedulesSetEnabled(schedule.scheduleId,!schedule.enabled,!schedule.enabled&&!schedule.repeatSeconds?new Date(Date.now()+300000).toISOString():undefined))}>{schedule.enabled?t("暂停"):t("启用")}</Button></div><p>{schedule.enabled?`${date(schedule.nextRunAt)} · ${schedule.repeatSeconds===86400?t("每天"):schedule.repeatSeconds===604800?t("每周"):schedule.repeatSeconds===3600?t("每小时"):schedule.repeatSeconds?t("每 {0} 秒",{0:schedule.repeatSeconds}):t("一次")}`:t("已停止后续触发")}</p><details className="ai-schedule-prompt"><summary>{t("执行指令")}</summary><p>{schedule.prompt}</p></details>
       {latest&&<div className="ai-run-controls"><Button variant="ghost" size="sm" className="schedule-run-row" onClick={()=>void open(latest)}><span>{date(latest.scheduledAt)} · {t(states[latest.state]??latest.state)}</span><span>{t("查看结果")}</span></Button>{["queued","running","waiting_input","interrupted"].includes(latest.state)&&<Button variant="ghost" size="sm" disabled={busy} onClick={()=>void action(()=>api.aiSchedulesCancelRun(latest.runId))}>{t("取消本次")}</Button>}{["failed","waiting_input","interrupted"].includes(latest.state)&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>void action(()=>api.aiSchedulesRetryRun(latest.runId))}>{t("重试")}</Button>}</div>}

@@ -139,13 +139,14 @@ fn duration(start: &str, end: &str) -> &'static str {
 }
 fn failure_reason(reason:&str)->&'static str {
     let r=reason.to_uppercase();
-    if ["NETWORK","TIMEOUT","网络","超时"].iter().any(|v|r.contains(v)){"network"}
+    if ["NETWORK","TIMEOUT","CONNECTION FAILED","TIMED OUT","RESPONSE BODY INTERRUPTED","网络","超时"].iter().any(|v|r.contains(v)){"network"}
     else if ["AUTH","401","403","授权","认证"].iter().any(|v|r.contains(v)){"auth"}
-    else if ["DISK","SPACE","磁盘","空间不足"].iter().any(|v|r.contains(v)){"disk"}
+    else if ["DISK","SPACE","CACHE_WRITE_FAILED","磁盘","空间不足"].iter().any(|v|r.contains(v)){"disk"}
     else if ["PERMISSION","ACCESS_DENIED","权限","拒绝访问"].iter().any(|v|r.contains(v)){"permission"}
     else if ["CHECKSUM","VERIFY","MISMATCH","校验","不匹配","TIFF 的像元"].iter().any(|v|r.contains(v)){"verification"}
-    else if ["RASTER_EXPORT_INVALID","SOURCE_","HTTP ","PROVIDER","提供方"].iter().any(|v|r.contains(v)){"provider"}
-    else if ["PROCESSING","REPROJECT","处理","转换","投影"].iter().any(|v|r.contains(v)){"processing"}
+    else if ["SHP_","INPUT_CSV_","INPUT_ENCODING_","INPUT_CRS_REQUIRED","INPUT_SOURCE_CHANGED"].iter().any(|v|r.contains(v)){"processing"}
+    else if ["RASTER_EXPORT_INVALID","SOURCE_","POI_","HTTP ","PROVIDER","提供方"].iter().any(|v|r.contains(v)){"provider"}
+    else if ["PROCESSING","REPROJECT","GEOMETRY","CRS_RANGE","几何","处理","转换","投影"].iter().any(|v|r.contains(v)){"processing"}
     else if ["BACKGROUND_","COMPANION","后台启动"].iter().any(|v|r.contains(v)){"backend"}
     else{"unknown"}
 }
@@ -515,6 +516,7 @@ mod tests {
         db.execute("UPDATE download_telemetry_consent SET enabled=0,diagnostic_consent=0,preference_source='explicit' WHERE owner='automatic'",[]).unwrap();default_policy(&db,"automatic").unwrap();migrate_legacy_preference(&db,"automatic",false).unwrap();assert_eq!(diagnostic_snapshot(&db,"automatic").unwrap()["enabled"],false);
     }
     #[test]fn outcome_reasons_retain_processing_provider_permission_and_verification_without_uploading_details(){
+        for detail in ["SHP_ARCHIVE_INVALID","INPUT_CSV_COORDINATE_INVALID","INPUT_SOURCE_CHANGED","INPUT_ENCODING_REQUIRED"]{assert_eq!(failure_reason(detail),"processing");}
         for (detail,expected) in [("原始栅格处理返回无效结果","processing"),("SOURCE_NETWORK","network"),("SOURCE_HTTP HTTP 500","provider"),("CHECKSUM_MISMATCH private.tif","verification"),("ACCESS_DENIED","permission"),("BACKGROUND_UNAVAILABLE","backend"),("no diagnostic","unknown")]{assert_eq!(failure_reason(detail),expected);}
     }
     #[test]fn diagnostics_separate_disabled_no_download_queue_transport_failure_and_confirmed_receipt(){

@@ -1,0 +1,17 @@
+.task-review-fields {display:grid;gap:5px;margin:8px 0;min-width:0;font-size:12px;line-height:1.55}
+.task-review-fields>div {display:grid;grid-template-columns:minmax(4em,max-content) 1fr;gap:10px}
+.task-review-fields dt,.task-volume dt,.task-diagnostic summary{color:var(--muted-foreground)}
+.task-review-fields dd,.task-volume dd {margin:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.task-review-change {font-size:12px;line-height:1.6;color:var(--warning-foreground,currentColor);overflow-wrap:anywhere;margin:6px 0}
+.task-network-failure,.task-diagnostic{font-size:12px;line-height:1.6;overflow-wrap:anywhere;min-width:0}
+.task-network-failure strong {font-weight:600;font-size:13px}
+.task-diagnostic {margin-block:6px}
+.task-diagnostic summary {cursor:pointer}
+.task-diagnostic code {font-size:11px}
+.task-volume {padding-block:5px}
+.task-volume dl {margin:4px 0 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.task-volume dd {font-size:12px;font-weight:500}
+.task-actions,.task-overview .plan-review-actions {flex-wrap:wrap}
+.user-input-request:not(.pending) .user-input-request-trigger>span {display:flex;align-items:center;gap:8px;min-width:0}
+.user-input-request:not(.pending) .user-input-request-trigger strong {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
+.user-input-request:not(.pending) .user-input-request-trigger small {flex:none}

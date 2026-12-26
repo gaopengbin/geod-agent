@@ -7,7 +7,10 @@ export const MAX_CONTEXT_MESSAGES = 60;
 function size(messages: AgentMessage[]) { return JSON.stringify(messages).length; }
 function short(value: string | null, limit: number) {
   const text = (value ?? "").replace(/\s+/g, " ").trim();
-  return text.length <= limit ? text : `${text.slice(0, limit)}…`;
+  if (text.length <= limit) return text;
+  // Do not split a surrogate pair. Rust's JSON parser rejects lone surrogates.
+  const end = /[\uD800-\uDBFF]/.test(text[limit-1]) ? limit-1 : limit;
+  return text.slice(0,end) + "…";
 }
 
 function isPagedMcpResult(value: string | null): boolean {
@@ -65,6 +68,61 @@ export function boundedContext(messages: AgentMessage[]): AgentMessage[] {
   }
   if (compacted.length > MAX_CONTEXT_MESSAGES || size(compacted) > MAX_CONTEXT_CHARS) throw new Error("本轮工具结果超过上下文上限，请继续提问以开始下一轮压缩。");
   return compacted;
+}
+
+/**
+ * Shrink only the model-facing copy. The user transcript, native plans, receipts,
+ * pending decisions and boundary ownership live separately and are never edited.
+ * Keep the latest user request and its complete call/result sequence together.
+ */
+const LOCAL_NOTES = "【本机压缩的较早对话，仅供参考。任务状态与权限以本机记录为准】\n";
+export function compactEarlierTurns(messages: AgentMessage[]) {
+  const safe = modelMessagesWithoutArtifactPaths(messages);
+  let latest = safe.length - 1;
+  while (latest >= 0 && safe[latest].role !== "user") latest--;
+  if (latest < 1) return null;
+
+  const earlier = safe.slice(0, latest);
+  const active = safe.slice(latest);
+  const existing = earlier[0].content?.startsWith(LOCAL_NOTES);
+  if (existing && earlier.length === 1) return null;
+  const lines: string[] = [];
+  for (const [index, item] of earlier.entries()) {
+    if (existing && index === 0) {
+      lines.push(...item.content!.slice(LOCAL_NOTES.length).split("\n"));
+      continue;
+    }
+    if (item.role === "user") {
+      lines.push("用户：" + short(item.content, 1200));
+    } else if (item.role === "assistant") {
+      const tools = item.tool_calls?.map(c => c.function.name).join("、");
+      if (tools) lines.push("调用：" + short(tools, 160));
+      if (item.content) lines.push("助手：" + short(item.content, 360));
+    } else {
+      // Do not serialize arguments, arbitrary tool text or bulk data into a
+      // user message. Only retain scalar pointers to trusted local records.
+      try {
+        const value = JSON.parse(item.content ?? "null");
+        const ids = ["planId", "jobId", "boundaryId", "sourceId", "workflowId", "status"]
+          .filter(k => typeof value?.[k] === "string" && /^[\w.:/-]{1,130}$/.test(value[k]))
+          .map(k => k + "=" + value[k]);
+        if (ids.length) lines.push("记录：" + ids.join(" "));
+      } catch { /* Non-JSON results remain available in the transcript. */ }
+    }
+  }
+  if (!lines.length) return null;
+  const kept: string[] = [];
+  let remaining = 9000;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (lines[i].length + 1 > remaining) break;
+    remaining -= lines[i].length + 1;
+    kept.unshift(lines[i]);
+  }
+  if (!kept.length) return null;
+  const notes = LOCAL_NOTES + kept.join("\n");
+  const next: AgentMessage[] = [{role:"user", content:notes}, ...active];
+  const before = size(safe), after = size(next);
+  return after < before ? {messages:next, before, after} : null;
 }
 
 /** Counts the exact serialized conversation payload after the same compaction used when sending. */

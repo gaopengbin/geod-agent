@@ -29,8 +29,11 @@ pub(crate) fn install(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "geod-tray-open", "打开 GeoD Agent", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "geod-tray-quit", "退出 GeoD Agent", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &quit])?;
+    #[cfg(windows)]
+    let icon = crate::desktop_icons::tray_icon(app);
+    #[cfg(not(windows))]
     let icon = app.default_window_icon().cloned().ok_or_else(|| std::io::Error::other("GeoD tray icon is unavailable"))?;
-    TrayIconBuilder::with_id("geod-agent-main")
+    let _tray = TrayIconBuilder::with_id("geod-agent-main")
         .icon(icon)
         .tooltip("GeoD Agent")
         .menu(&menu)
@@ -46,6 +49,8 @@ pub(crate) fn install(app: &AppHandle) -> tauri::Result<()> {
             }
         })
         .build(app)?;
+    #[cfg(windows)]
+    crate::desktop_icons::follow_display(&_tray);
     let state = app.state::<DesktopTray>();
     *state.items.lock().unwrap() = Some((open, quit));
     state.available.store(true, Ordering::Release);

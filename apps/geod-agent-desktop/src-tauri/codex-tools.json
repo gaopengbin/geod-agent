@@ -261,6 +261,71 @@
   {
     "type": "function",
     "function": {
+      "name": "data_sources_list",
+      "description": "Search the built-in vector/POI source catalog and public shared-resource channels. Use before inventing a data URL or POI tag. Covers OSM topic presets, Amap/Baidu own-key POI APIs, Natural Earth and resource channels such as Overture, GeoNames, geoBoundaries, Geofabrik, BBBike, HDX and ArcGIS Hub. Entries marked channel require selecting and inspecting an actual dataset; they are not directly downloadable. API keys never belong in tool arguments. Read metadata only; do not execute external repository scripts.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "topic": {
+            "type": "string",
+            "enum": [
+              "all",
+              "poi",
+              "transport",
+              "buildings",
+              "water",
+              "land",
+              "boundaries"
+            ]
+          },
+          "region": {
+            "type": "string",
+            "enum": [
+              "all",
+              "china",
+              "global"
+            ]
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "data_source_resolve",
+      "description": "Read one actual catalog source by id and its planArguments/requiredParameters. For a downloadable preset, call data_download_plan with sourcePresetId and the confirmed bounds/boundaryId and targetCrs; native code pins its canonical source definition and rejects conflicts. POI APIs require a matching saved kind=poi connection and keyword/category. Resource channels require choosing an actual data file/service first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
       "name": "data_input_read",
       "description": "Read and attach complete polygon boundaries from one source: public vector/WFS/ArcGIS/OGC Features url, saved onlineConnectionId (with discovered layer ID), workspace relative file, saved PostGIS connectionId, or returned handle. Online ArcGIS IDs and OGC/WFS GeoJSON pages are collected and verified; bounds limits the WGS84 query, maxFeatures is a completeness cap (not truncation). PostgreSQL/PostGIS geometry and geography support ANDed filters with discovered field names and typed values, never SQL. Supports GeoJSON, Shapefile/ZIP, GPKG/SQLite, KML/KMZ, GML, FGB, WKT, CSV WKT. Missing CRS needs known sourceCrs, never guess. Geometry stays native; success attaches the planning boundary.",
       "parameters": {
@@ -1493,7 +1558,7 @@
     "type": "function",
     "function": {
       "name": "data_download_plan",
-      "description": "For original numeric F32/F64 data from a public ArcGIS ImageServer, use kind=raster, sourceUrl, actual rasterFunction, bounds or boundaryId, outputFormats=[geotiff], targetCrs. The native layer verifies provider functions and catalog dates, freezes a real intersecting item before confirmation, preserves Float values, clips and reprojects with the managed raster component. Latest means latest in this provider catalog for this area, not globally latest data. It never substitutes RGB. Raw numeric TIFF can be opened from the results directory in QGIS; data_download_load currently supports vector/3D previews. Export saved administrative boundaries directly with kind=boundary, sourceBoundaryId from boundaries_list/boundaries_combine, outputFormats=[gpkg] or [geojson], and dissolve=true to remove internal borders. This uses the saved geometry, needs no URL, external GDAL executable, Python environment probing or repeated remote download. Online features also support dissolve=true. Create a persistent native download plan for MVT/PBF vector tiles, OpenStreetMap features, or a recursive 3D Tiles dataset. Downloads run on the user device and appear in the task list. Does not execute yet. Use an actual public service URL; never include credentials. MVT supports pbf,mbtiles,geojson,gpkg; OSM supports geojson,gpkg; 3D Tiles writes a self-contained offline bundle. bounds is required for vectors, optional for full 3D datasets. Use a saved boundaryId for polygon selection, including holes and separated regions. Vector GeoJSON/GPKG retains whole intersecting features; PBF/MBTiles retains selected whole tiles. 3D selects intersecting tile bounding volumes and retains whole models, not mesh clipping. For Cesium Ion or authenticated 3D services, first discover/prepare tiles3d connections and supply connectionId; secret values stay in the native store. Name the task by region and data. Pending plans can be started with data_download_start only in fullAccess; confirmEach waits for UI confirmation.",
+      "description": "When the user requires existing cache only, first call data_region_match with cacheOnly=true and bind its sourceSetId. Reuse the existing approved task on interruption. For any city or cross-region area, kind=regional can omit regionId (auto) and use the confirmed boundaryId/bounds. Native matches official extract polygons, freezes all packages before one approval, caches each source and per-package selections, and merges identical stable OSM objects. No city aliases or guessed source URLs. Use data_region_match first when a source-package preview is useful; keep its sourceSetId. Multiple rows belonging to one OSM object are compared as a group; identical cross-border groups are deduplicated, incompatible geometry/attributes stop explicitly instead of losing data or choosing a speculative winner. Continue the original task after a transient interruption; do not repeatedly rebuild or re-confirm unchanged conditions. For regional OSM road networks or POI when Overpass is unavailable or unsuitable, discover data_regions_list, then data_region_resolve for the actual covering region and packageFormat. Use kind=regional, regionId, packageFormat, sourceSnapshotId, datasets=[roads,pois], saved boundaryId/bounds, confirmed targetCrs and outputFormats. This is one persistent local task: resumable source transfer, SHA/ZIP checks, extraction, selection and verified GPKG/Shapefile delivery. Region coverage is verified; complete intersecting features are retained, not geometry clipping. It does not support tags/name/category/time filters or dissolve; never silently drop these conditions. GPKG/SHP source packages have Geofabrik standard fields and selected feature classes, not complete raw tags or a POI census. A source change requires a new version confirmation. Do not switch providers, formats or CRS without user agreement. Restart the original failed task; cached source and completed dataset steps are validated and reused, with no new confirmation for identical explicitly approved conditions. Use data_sources_list/data_source_resolve to discover canonical vector and POI presets. OSM category tags are ORed; requiredTags are ANDed with every category and nameContains is a literal primary-name filter. Keep sourcePresetId for category + extra conditions; do not replace canonical category tags. kind=poi supports current Amap/Baidu polygon queries with a saved matching POI connection, keyword/category, confirmed bounds/boundaryId and CRS; it cannot query historical POI snapshots. Non-raster timeRange and unsupported POI filters are rejected, never silently ignored. Reuse confirmed output format and CRS. API keys stay in the local vault. Provider truncation or incomplete pagination is a failure, never a complete export; search results are not a real-world POI census. For business point/line/polygon data in the current workspace, first data_local_inspect, then kind=local with relativePath, confirmed sourceCrs/targetCrs and actual CSV coordinate columns if needed. This imports a real layer; data_input_read remains for polygon clipping boundaries. Local files never go to a remote data service. All vector sources also support outputFormats=[shapefile] as a verified ZIP with per-geometry layers and .shp/.shx/.dbf/.prj/.cpg. DBF has a mapped string compatibility view: original field names, typed attributes, long values and feature IDs are preserved losslessly in field-map.json and attributes.jsonl, joined through GD_ROW_ID. Declare this format policy before approval. Requires the managed vector runtime, one native download/approval task, not a second ad-hoc shell conversion. For original numeric F32/F64 data from a public ArcGIS ImageServer, use kind=raster, sourceUrl, actual rasterFunction, bounds or boundaryId, outputFormats=[geotiff], targetCrs. The native layer verifies provider functions and catalog dates, freezes a real intersecting item before confirmation, preserves Float values, clips and reprojects with the managed raster component. Latest means latest in this provider catalog for this area, not globally latest data. It never substitutes RGB. Raw numeric TIFF can be opened from the results directory in QGIS; data_download_load currently supports vector/3D previews. Export saved administrative boundaries directly with kind=boundary, sourceBoundaryId from boundaries_list/boundaries_combine, outputFormats=[gpkg] or [geojson], and dissolve=true to remove internal borders. This uses the saved geometry, needs no URL, external GDAL executable, Python environment probing or repeated remote download. Online features also support dissolve=true. Create a persistent native download plan for MVT/PBF vector tiles, OpenStreetMap features, or a recursive 3D Tiles dataset. Downloads run on the user device and appear in the task list. Does not execute yet. Use an actual public service URL; never include credentials. MVT supports pbf,mbtiles,geojson,gpkg,shapefile; OSM supports geojson,gpkg,shapefile; 3D Tiles writes a self-contained offline bundle. bounds is required for vectors, optional for full 3D datasets. Use a saved boundaryId for polygon selection, including holes and separated regions. Vector GeoJSON/GPKG retains whole intersecting features; PBF/MBTiles retains selected whole tiles. 3D selects intersecting tile bounding volumes and retains whole models, not mesh clipping. For Cesium Ion or authenticated 3D services, first discover/prepare tiles3d connections and supply connectionId; secret values stay in the native store. Name the task by region and data. Pending plans can be started with data_download_start only in fullAccess; confirmEach waits for UI confirmation.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1505,7 +1570,10 @@
               "tiles3d",
               "online",
               "boundary",
-              "raster"
+              "raster",
+              "poi",
+              "local",
+              "regional"
             ]
           },
           "name": {
@@ -1546,7 +1614,7 @@
           },
           "connectionId": {
             "type": "string",
-            "description": "Saved 3D service connection, including native credentials. sourceUrl can be omitted when set."
+            "description": "Saved MVT, POI or 3D connection. POI requires a same-provider kind=poi profile with the user Key stored natively."
           },
           "bounds": {
             "type": "array",
@@ -1579,7 +1647,8 @@
                 "mbtiles",
                 "geojson",
                 "gpkg",
-                "geotiff"
+                "geotiff",
+                "shapefile"
               ]
             },
             "minItems": 1
@@ -1611,7 +1680,7 @@
           },
           "targetCrs": {
             "type": "string",
-            "description": "Explicit EPSG target chosen by the user or saved conversation default. Ask if unspecified. GeoJSON only EPSG:4326; other CRS requires GPKG only. PBF/MBTiles preserve original tile grids; 3D Tiles preserves its native scene coordinates."
+            "description": "Explicit EPSG target chosen by the user or saved conversation default. Ask if unspecified. GeoJSON only EPSG:4326; other CRS requires GeoPackage or Shapefile ZIP. PBF/MBTiles preserve original tile grids; 3D Tiles preserves its native scene coordinates."
           },
           "rasterFunction": {
             "type": "string",
@@ -1637,6 +1706,113 @@
           },
           "allowPartial": {
             "type": "boolean"
+          },
+          "relativePath": {
+            "type": "string",
+            "description": "kind=local only. Actual GeoJSON/GeoPackage/CSV/FGB file relative to the current workspace. Never a URL or an outside path. Original file stays unchanged; native pins its SHA256 before approval."
+          },
+          "csvCoordinates": {
+            "type": "object",
+            "properties": {
+              "xField": {
+                "type": "string"
+              },
+              "yField": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "xField",
+              "yField"
+            ],
+            "additionalProperties": false,
+            "description": "kind=local CSV only. Explicit X/Y column names and sourceCrs are required for point rows; never guess column names or GCJ02/BD09 as EPSG:4326. Omit only for a real WKT geometry column."
+          },
+          "csvEncoding": {
+            "type": "string",
+            "enum": [
+              "utf-8-sig",
+              "gb18030"
+            ],
+            "description": "Local CSV encoding. Default UTF-8; do not silently guess a different encoding after a read failure."
+          },
+          "requiredTags": {
+            "type": "array",
+            "description": "OSM only. All these exact/presence tags must match, in addition to any one of the category tags. Use for category + brand/operator/access without replacing confirmed category selectors.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "nameContains": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "OSM only: case-insensitive literal substring of the primary name tag. No regular expressions or alternate-name/brand search. Preserves category and requiredTags filters."
+          },
+          "sourcePresetId": {
+            "type": "string",
+            "description": "Actual id from data_sources_list/data_source_resolve. Native fills canonical source parameters; conflicting supplied parameters are rejected."
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "amap",
+              "baidu"
+            ],
+            "description": "For kind=poi; must match the saved POI connection."
+          },
+          "keyword": {
+            "type": "string",
+            "description": "POI API text query. Other source kinds reject it instead of silently ignoring it."
+          },
+          "category": {
+            "type": "string",
+            "description": "Provider category: Amap type code or Baidu category; do not mix provider taxonomies."
+          },
+          "regionId": {
+            "type": "string",
+            "description": "Optional actual official region ID for an explicitly selected single package. Omit or use auto to match the confirmed geometry automatically; never guess a city-to-region mapping."
+          },
+          "packageFormat": {
+            "type": "string",
+            "enum": [
+              "gpkg",
+              "shp",
+              "pbf"
+            ],
+            "description": "Official source archive format; GPKG/SHP contain selected standard layers/fields; PBF retains raw OSM tags but costs more local processing."
+          },
+          "datasets": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "roads",
+                "pois"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 2
+          },
+          "sourceSnapshotId": {
+            "type": "string",
+            "description": "Actual immutable version id from data_region_resolve. Reuse it and the original task on recovery."
+          },
+          "sourceSetId": {
+            "type": "string",
+            "description": "Frozen collection from data_region_match for the same confirmed boundary/bounds. All packages share one native approval and recoverable task."
           }
         },
         "required": [
@@ -1800,6 +1976,137 @@
         "required": [
           "taskId"
         ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "data_local_inspect",
+      "description": "检查本机业务图层字段（点、线、面；CSV经纬度），不作为裁剪范围导入。Read only the schema, layer names, source CRS and feature count of an actual business-data file in the current workspace. Supports GeoJSON, GeoPackage, CSV and FGB. Does not return private attribute values or coordinates and does not treat points/lines as clipping boundaries. For CSV, use the actual fields to ask for X/Y mapping and source CRS before kind=local planning. Schema fields/layer names are paginated (default 50, maximum 100); use nextOffset. This is metadata pagination, not a feature truncation limit. Does not create output files or modify the source.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "relativePath": {
+            "type": "string"
+          },
+          "layer": {
+            "type": "string"
+          },
+          "csvEncoding": {
+            "type": "string",
+            "enum": [
+              "utf-8-sig",
+              "gb18030"
+            ]
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "relativePath"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "data_regions_list",
+      "description": "List actual official Geofabrik regions and IDs, with keyword search and metadata pagination (default 8, max 20). Choose a region covering the confirmed area; no source download or task is started.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "data_region_resolve",
+      "description": "Read official package availability, byte size, version validators and coverage metadata for an actual region ID. Returns a frozen sourceSnapshotId before task confirmation. Formats gpkg/shp have standard selected fields; pbf is raw OSM, not an MVT tile. sourceDataAt can be unknown. No archive download.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "regionId": {
+            "type": "string"
+          },
+          "packageFormat": {
+            "type": "string",
+            "enum": [
+              "gpkg",
+              "shp",
+              "pbf"
+            ]
+          }
+        },
+        "required": [
+          "regionId",
+          "packageFormat"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "data_region_match",
+      "description": "Match a confirmed WGS84 boundary or bounds against Geofabrik coverage and return a frozen sourceSetId. Use cacheOnly=true when the user asks to use existing source packages without downloading again. It searches complete packages in the current workspace and checks their union coverage without contacting the provider. Use its exact sourceSetId in the plan. A cache-only task stops if a package is missing or corrupt. Do not switch to live sources without the user changing that condition. For ordinary matches refresh=true refreshes official metadata. A different official package version requires its own archive transfer. A matching result verifies coverage and source metadata, not delivered features.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "boundaryId": {
+            "type": "string"
+          },
+          "bounds": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 4,
+            "maxItems": 4,
+            "description": "WGS84 [west,south,east,north]"
+          },
+          "packageFormat": {
+            "type": "string",
+            "enum": [
+              "gpkg",
+              "shp",
+              "pbf"
+            ]
+          },
+          "refresh": {
+            "type": "boolean"
+          },
+          "cacheOnly": {
+            "type": "boolean",
+            "description": "Select complete local cached versions and prohibit source package transfers for the resulting plan. Cannot combine with refresh=true."
+          }
+        },
         "additionalProperties": false
       }
     }
@@ -2035,7 +2342,7 @@
     "type": "function",
     "function": {
       "name": "tiles3d_connections_list",
-      "description": "List saved 3D service connections and whether their credentials are ready. Secret values are never returned. Use connectionId with data_download_plan.",
+      "description": "List the current account's saved POI, MVT and 3D data connections by ID, kind, public endpoint and credential readiness. Reuse a matching saved connection before preparing another one or asking the user to enter a key again. Secret values are never returned.",
       "parameters": {
         "type": "object",
         "properties": {},
@@ -2048,7 +2355,7 @@
     "type": "function",
     "function": {
       "name": "tiles3d_connection_prepare",
-      "description": "Prepare a 3D service connection on user request. direct uses a credential-free tileset URL; cesiumIon uses an assetId. If authentication or request headers are needed, the user enters values in the 3D connections panel; do not ask for tokens in chat or put them in tool arguments. requiredHeaders contains header names only, including Authorization or Referer when actually required. This creates configuration, not a download.",
+      "description": "Prepare a saved MVT, POI, or 3D data connection. For kind=poi use the exact built-in Amap/Baidu endpoint from data_source_resolve; native chooses key/ak and the user enters its value in the local connection panel. No key values in chat/tool arguments. MVT uses a tile template and requiredQuery names. Prepare a 3D service connection on user request. direct uses a credential-free tileset URL; cesiumIon uses an assetId. If authentication or request headers are needed, the user enters values in the 3D connections panel; do not ask for tokens in chat or put them in tool arguments. requiredHeaders contains header names only, including Authorization or Referer when actually required. This creates configuration, not a download.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2059,7 +2366,9 @@
             "type": "string",
             "enum": [
               "direct",
-              "cesiumIon"
+              "cesiumIon",
+              "mvt",
+              "poi"
             ]
           },
           "tilesetUrl": {
@@ -2070,6 +2379,13 @@
             "minimum": 1
           },
           "requiredHeaders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16
+          },
+          "requiredQuery": {
             "type": "array",
             "items": {
               "type": "string"
@@ -2089,7 +2405,7 @@
     "type": "function",
     "function": {
       "name": "tiles3d_connection_test",
-      "description": "Test a saved 3D service using credentials from the native secure store. Reports actual connection readiness; does not download the dataset.",
+      "description": "Test a saved POI, MVT or 3D connection using native credentials. POI testing sends one small-area sample query and checks provider business status. A successful test proves this API request, not complete dataset coverage or a real-world POI census.",
       "parameters": {
         "type": "object",
         "properties": {

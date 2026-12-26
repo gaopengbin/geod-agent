@@ -9,19 +9,19 @@ const page=await browser.newPage({viewport:{width:1440,height:900}});
 const errors=[];page.on('pageerror',e=>errors.push(e.message));
 await page.route(/^https:\/\//,route=>route.abort());
 const checks=[];
-async function metrics(){return page.locator('.resizable-workspace').evaluate(e=>({columns:getComputedStyle(e).gridTemplateColumns.split(' ').map(Number.parseFloat),width:e.clientWidth,renders:Number(e.dataset.renderCount),stream:Number(document.querySelector('[data-stream-chunks]')?.dataset.streamChunks),right:document.querySelector('.right-panel').getBoundingClientRect().right,viewport:innerWidth}));}
+async function metrics(){return page.locator('.resizable-workspace').evaluate(e=>({columns:getComputedStyle(e).gridTemplateColumns.split(' ').map(Number.parseFloat),width:e.clientWidth,renders:Number(e.dataset.renderCount),stream:Number(document.querySelector('[data-stream-chunks]')?.dataset.streamChunks),viewport:innerWidth}));}
 try {
   await page.goto('http://127.0.0.1:1420/test/workspace-harness.html?stream=1');
   await page.locator('[data-stream-chunks]').waitFor();await page.evaluate(()=>document.fonts.ready);await page.waitForTimeout(300);
   const before=await metrics();
-  const handle=await page.getByRole('separator',{name:'地图区与任务区宽度'}).boundingBox();
+  const handle=await page.getByRole('separator',{name:'地图与对话区宽度'}).boundingBox();
   const x=handle.x+handle.width/2,y=handle.y+60;
   await page.mouse.move(x,y);await page.mouse.down();
   for(let step=1;step<=40;step++){await page.mouse.move(x-step*12,y);await page.waitForTimeout(16);}
   const during=await metrics();
   assert.ok(during.renders-before.renders<=2,JSON.stringify({before,during}));
   assert.ok(during.stream>before.stream+5);
-  assert.ok(during.columns[3]>before.columns[3]+200);
+  assert.ok(during.columns[2]>before.columns[2]+200);
   assert.ok(during.columns[1]<before.columns[1]);
   assert.ok(Math.abs(during.columns.reduce((a,b)=>a+b,0)-during.width)<1);
   await page.mouse.up();await page.waitForTimeout(60);
@@ -33,9 +33,14 @@ try {
   assert.deepEqual((await metrics()).columns,after.columns);
   for(const width of [1920,1280,1120]){
     await page.setViewportSize({width,height:900});await page.waitForTimeout(150);
-    const m=await metrics();assert.equal(m.columns.length,4);assert.ok(Math.abs(m.columns.reduce((a,b)=>a+b,0)-width)<1);assert.ok(m.right<=width&&m.right>width-25);
-    const task=await page.locator('.right-panel').boundingBox(), map=await page.locator('.map-column').boundingBox();assert.ok(task.x>=map.x+map.width);
-    await page.screenshot({path:`${out}/layout-${width}.png`});checks.push({name:`Panels fit ${width}px without overlap or stranded space`,...m});
+    const m=await metrics();assert.equal(m.columns.length,3);assert.ok(Math.abs(m.columns.reduce((a,b)=>a+b,0)-width)<1);
+    const task=await page.locator('.right-panel').boundingBox(), map=await page.locator('.map-column').boundingBox();
+    assert.ok(task.x>=map.x && task.x+task.width<map.x+map.width);
+    await page.getByRole('button',{name:'任务面板'}).click();
+    assert.deepEqual((await metrics()).columns,m.columns);
+    assert.equal(await page.locator('.right-panel').isVisible(),false);
+    await page.getByRole('button',{name:'任务面板'}).click();
+    await page.screenshot({path:`${out}/layout-${width}.png`});checks.push({name:`Task overlay stays inside the map at ${width}px without reallocating width`,...m});
   }
   await page.addInitScript(()=>{
     window.isTauri=true;

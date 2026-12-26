@@ -2,6 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {followNativeRun} from '../src/codex-stream-client.ts';
 const timing={tickMs:1,silenceMs:2,callTimeoutMs:50,recoveryMs:0};
+test('a known preflight error ends reconnection without another submission',async()=>{
+  const states=[];let starts=0;
+  const failure={code:'GATEWAY_PREFLIGHT_FAILED',message:'discovery failed'};
+  await assert.rejects(followNativeRun({...timing,runId:'r',start:async receive=>{
+    starts++;receive({runId:'r',type:'stage',sequence:1});throw failure;
+  },reconnect:async()=>({status:'failed',error:failure}),onEvent:()=>{},onConnection:s=>states.push(s.state)}),failure);
+  assert.equal(starts,1);assert.equal(states.at(-1),'connected');
+});
 test('a normal completion drains the durable tail before committing the answer',{timeout:2000},async()=>{
   const events=[];let starts=0,checks=0;
   const result=await followNativeRun({...timing,runId:'r',start:async receive=>{starts++;receive({sequence:1,runId:'r',type:'text'});return {status:'completed'};},reconnect:async(after,receive)=>{checks++;assert.equal(after,1);receive({sequence:2,runId:'r',type:'steered'});return {status:'completed',result:{status:'completed'}};},onEvent:e=>events.push(e.type),onConnection:()=>{}});

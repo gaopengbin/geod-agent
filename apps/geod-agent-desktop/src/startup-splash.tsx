@@ -1,35 +1,45 @@
 import { useEffect, useState } from "react";
-import { t, useLocale } from "./i18n";
-import markup from './startup-markup.html?raw';
+import { t } from "./i18n";
+import geodMark from "./brand/geod.svg?raw";
 import "./startup-splash.css";
 
-interface StartupBoot { ready:Promise<void>;startedAt:number;finish:()=>Promise<void> }
+interface StartupBoot { ready:Promise<void>;startedAt:number;nativeIntro:boolean;finish:()=>Promise<void> }
 declare global { interface Window { __GEOD_STARTUP__?:StartupBoot } }
-export const remainingStartupTime=(startedAt:number,now:number)=>Math.max(0,2000-Math.max(0,now-startedAt));
-
-/** The early HTML screen remains mounted while React and records initialize. */
-export function useStartupSplash() {
+/** The Windows overlay owns its own clock, starting before WebView2.
+ * Only the web fallback needs a minimum here. Never add both delays. */
+export function useStartupSplash(routeReady: boolean) {
   const [visible, setVisible] = useState(true);
   useEffect(() => {
-    let disposed=false,timer:ReturnType<typeof setTimeout>|undefined;
+    if (!visible) return;
     const boot=window.__GEOD_STARTUP__;
-    const begin=()=>{
+    let disposed=false, frame=0, timer=0;
+    const dismiss=()=>{
       if(disposed)return;
-      timer=setTimeout(async()=>{
-        if(boot)await boot.finish();
-        if(!disposed)setVisible(false);
-      },boot?remainingStartupTime(boot.startedAt,performance.now()):2000);
+      setVisible(false);
+      void boot?.finish();
     };
-    if(boot)void boot.ready.then(begin);else begin();
-    return()=>{disposed=true;clearTimeout(timer);};
-  }, []);
+    const schedule=()=>{
+      if(disposed)return;
+      const webHold = boot && !boot.nativeIntro && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? Math.max(0, 1650 - (performance.now() - boot.startedAt)) : 0;
+      const delay = Math.max(webHold, routeReady ? 0 : 450);
+      if (delay > 0) {timer=window.setTimeout(dismiss,delay);return;}
+      frame=requestAnimationFrame(dismiss);
+      // WebView2 may suspend animation frames when restored from the tray.
+      timer=window.setTimeout(dismiss,90);
+    };
+    if(boot)void boot.ready.then(schedule);else schedule();
+    return()=>{disposed=true;cancelAnimationFrame(frame);clearTimeout(timer);};
+  }, [visible,routeReady]);
   return visible;
 }
 
-const escaped=(value:string)=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 export function StartupSplash() {
-  const locale=useLocale();
-  if(document.getElementById('geod-startup-boot'))return null;
-  const html=markup.replace('欢迎使用 GeoD Agent',escaped(t('欢迎使用 GeoD Agent'))).replace('从对话出发，探索地理数据。',escaped(t('从对话出发，探索地理数据。'))).replace('影像 · 矢量 · 三维',escaped(t('影像 · 矢量 · 三维')));
-  return <section className="startup-splash" lang={locale} role="status" aria-label={t('欢迎使用 GeoD Agent')} dangerouslySetInnerHTML={{__html:html}}/>;
+  if (document.getElementById("geod-startup-boot")) return null;
+  return <section className="startup-splash" role="status" aria-label={t("正在启动 GeoD Agent")}>
+    <div className="startup-wordmark" aria-hidden="true">
+      <div className="startup-sign" dangerouslySetInnerHTML={{ __html: geodMark }}/>
+      <div className="startup-name">GeoD <span>Agent</span></div>
+    </div>
+  </section>;
 }

@@ -8,7 +8,6 @@ import { fitPanelWidths, resizePanelWidths, workspaceArrangement, type Workspace
 
 const storageKey = "geod-agent-panel-widths-v2";
 const sidebarKey = "geod-agent-sidebar-collapsed";
-const labels = ["导航与对话区宽度", "对话区与地图区宽度", "地图区与任务区宽度"];
 type View = "conversation" | "map" | "tasks";
 function savedWidths(): Record<string, number[]> {
   try { return Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem(storageKey) ?? "{}"))
@@ -23,7 +22,11 @@ export function useResizableWorkspace(mode: WorkspaceMode) {
   const dragging = activeDivider !== null;
   const [view, setView] = useState<View>("conversation");
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => { try { return localStorage.getItem(sidebarKey) === "true"; } catch { return false; } });
+  const [sidebarPreference, setSidebarPreference] = useState(() => {
+    try { const saved = localStorage.getItem(sidebarKey); return saved === null ? null : saved === "true"; }
+    catch { return null; }
+  });
+  const sidebarCollapsed = sidebarPreference ?? mode !== "focus";
   const drag = useRef<{ index: number; x: number; widths: number[]; key: string; minimums: number[] } | null>(null);
   const current = useRef(preferred);
   const dragFrame = useRef<number | null>(null);
@@ -57,7 +60,7 @@ export function useResizableWorkspace(mode: WorkspaceMode) {
     const observer = new ResizeObserver(resize); observer.observe(element);
     return () => { observer.disconnect(); if (frame !== null) cancelAnimationFrame(frame); };
   }, []);
-  const { density, rail, tasksOverlay, key, minimums, defaults } = workspaceArrangement(mode, width, sidebarCollapsed);
+  const { density, rail, mapSplit, key, minimums, defaults } = workspaceArrangement(mode, width, sidebarCollapsed);
   const sidebarOverlay = density === "compact" || density === "single";
   const sidebarVisible = sidebarOverlay ? sidebarExpanded : !sidebarCollapsed;
   const saved = preferred[key];
@@ -66,7 +69,8 @@ export function useResizableWorkspace(mode: WorkspaceMode) {
   function paintWidths(next: number[]) {
     const element = ref.current; if (!element) return;
     element.style.setProperty("--workspace-columns", next.map(n => `${n}px`).join(" "));
-    element.style.setProperty("--canvas-start", `${next.slice(0, 2).reduce((a, b) => a + b, 0)}px`);
+    element.style.setProperty("--workspace-map-width", `${mapSplit ? next[1] : 0}px`);
+    element.style.setProperty("--workspace-chat-width", `${next.at(-1)}px`);
     for (const divider of element.querySelectorAll<HTMLElement>("[data-panel-divider]")) {
       const index = Number(divider.dataset.panelDivider);
       const boundary = next.slice(0, index + 1).reduce((a, b) => a + b, 0);
@@ -91,7 +95,7 @@ export function useResizableWorkspace(mode: WorkspaceMode) {
     if (rail && index === 0) return [];
     return [<div key={`${key}-${index}`} className="workspace-separator" role="separator" tabIndex={0}
       data-dragging={activeDivider === index} data-panel-divider={index}
-      aria-label={labels[index]} aria-orientation="vertical" aria-valuemin={minimums.slice(0,index+1).reduce((a,b)=>a+b,0)}
+      aria-label={index === 1 ? t("地图与对话区宽度") : t(mapSplit ? "导航与地图区宽度" : "导航与对话区宽度")} aria-orientation="vertical" aria-valuemin={minimums.slice(0,index+1).reduce((a,b)=>a+b,0)}
       aria-valuemax={Math.round(width-minimums.slice(index+1).reduce((a,b)=>a+b,0))}
       aria-valuenow={Math.round(widths.slice(0,index+1).reduce((a,b)=>a+b,0))} aria-valuetext={`${Math.round(widths.slice(0,index+1).reduce((a,b)=>a+b,0))} 像素`}
       style={{ left: widths.slice(0, index + 1).reduce((a, b) => a + b, 0) }}
@@ -113,10 +117,10 @@ export function useResizableWorkspace(mode: WorkspaceMode) {
   function show(next: View) { setView(next); setSidebarExpanded(false); }
   function toggleSidebar() {
     if (sidebarOverlay) setSidebarExpanded(!sidebarExpanded);
-    else { const next = !sidebarCollapsed; setSidebarCollapsed(next); setSidebarExpanded(false); try { localStorage.setItem(sidebarKey, String(next)); } catch { /* Keep the session usable. */ } }
+    else { const next = !sidebarCollapsed; setSidebarPreference(next); setSidebarExpanded(false); try { localStorage.setItem(sidebarKey, String(next)); } catch { /* Keep the session usable. */ } }
   }
-  return { ref, style: { "--workspace-columns": widths.map(n => `${n}px`).join(" "), "--canvas-start": `${widths.slice(0, 2).reduce((a, b) => a + b, 0)}px` } as CSSProperties,
-    attributes: { "data-layout": density, "data-view": view, "data-sidebar-rail": rail, "data-sidebar-expanded": sidebarOverlay && sidebarExpanded, "data-tasks-overlay": tasksOverlay },
+  return { ref, style: { "--workspace-columns": widths.map(n => `${n}px`).join(" "), "--workspace-map-width": `${mapSplit ? widths[1] : 0}px`, "--workspace-chat-width": `${widths.at(-1)}px` } as CSSProperties,
+    attributes: { "data-layout": density, "data-view": view, "data-sidebar-rail": rail, "data-sidebar-expanded": sidebarOverlay && sidebarExpanded, "data-map-split": mapSplit },
     separators, dragging, density, view, show, sidebarExpanded: sidebarOverlay && sidebarExpanded, setSidebarExpanded, sidebarVisible, toggleSidebar };
 }
 export function WorkspaceSidebarToggle({ layout }: { layout: ReturnType<typeof useResizableWorkspace> }) {
@@ -129,10 +133,10 @@ export function WorkspaceControls({ layout, tasksOpen, onTasksChange, focused }:
   const active = tasksOpen && (layout.density !== "single" || layout.view === "tasks");
   return <nav className="workspace-view-controls" aria-label={t("工作台视图")}>
     {!focused && <>
-      {layout.density === "single" && <><Button size="sm" variant="ghost" aria-label={t("对话")} aria-pressed={layout.view === "conversation"} onClick={() => layout.show("conversation")}><NewChat size={16}/><span>{t("对话")}</span></Button><Button size="sm" variant="ghost" aria-label={t("地图")} aria-pressed={layout.view === "map"} onClick={() => { onTasksChange(false); layout.show("map"); }}><MapTrifold size={16}/><span>{t("地图")}</span></Button></>}
+      {layout.density === "single" && <><Button size="sm" variant="ghost" aria-label={t("对话")} aria-pressed={layout.view === "conversation"} onClick={() => { onTasksChange(false); layout.show("conversation"); }}><NewChat size={16}/><span>{t("对话")}</span></Button><Button size="sm" variant="ghost" aria-label={t("地图")} aria-pressed={layout.view === "map"} onClick={() => { onTasksChange(false); layout.show("map"); }}><MapTrifold size={16}/><span>{t("地图")}</span></Button></>}
       <Button size="sm" variant="ghost" aria-label={active ? t("收起任务与成果") : t("打开任务与成果")} aria-pressed={active} onClick={() => {
         const open = layout.density === "single" ? layout.view !== "tasks" : !tasksOpen;
-        onTasksChange(open); if (layout.density === "single") layout.show(open ? "tasks" : "conversation");
+        onTasksChange(open); layout.show(open ? "tasks" : "conversation");
       }}>{active ? <PanelRightClose size={16}/> : <PanelRightOpen size={16}/>}<span>{t("任务与成果")}</span></Button>
     </>}
   </nav>;

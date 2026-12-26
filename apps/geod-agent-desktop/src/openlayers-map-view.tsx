@@ -24,7 +24,9 @@ import { attachOpenLayers } from "./openlayers-mcp";
 import { readMapSession, saveMapSession, type MapCommand } from "./map-session";
 import { taskGridLines, taskTileCoverage } from "./task-grid";
 import { Button } from "@/components/motion/button/base";
-import { X } from "./icons";
+import { X, RefreshCw } from "./icons";
+import { watchBasemap, type BasemapHealth } from './basemap-health';
+import './basemap-health.css';
 import { ManualBoundaries } from "./manual-boundaries";
 const vectorStyle = (theme: "light" | "dark", fill = true) => new Style({ stroke: new Stroke({ color: theme === "dark" ? "#78aaff" : "#1769e8", width: 2 }), fill: fill ? new Fill({ color: "rgba(23,105,232,0.12)" }) : undefined });
 function nativeImage(encoded: string) { return `data:image/${encoded.startsWith("/9j/") ? "jpeg" : "png"};base64,${encoded}`; }
@@ -36,25 +38,43 @@ async function queuedTile(load: () => Promise<string>) {
   try { return await load(); } finally { runningTiles--; tileWaiters.shift()?.(); }
 }
 
-function tileSource(raw: string, sourceId: string | null = null, registered?: RegisteredSource) {
+function tileSource(raw: string, sourceId: string | null = null, registered?: RegisteredSource, getGeneration?:()=>number) {
   const source = new XYZ({ url: raw, crossOrigin: "anonymous", tileSize: registered?.endpoint.tileSize ?? 256,
-    minZoom: registered?.descriptor.minZoom ?? 0, maxZoom: registered?.descriptor.maxZoom ?? (sourceId === "__osm__" ? 15 : 22), transition: 250,
+    minZoom: registered?.descriptor.minZoom ?? 0, maxZoom: registered?.descriptor.maxZoom ?? (sourceId === "__osm__" ? 15 : 22), transition: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 150,
   });
   if (desktopAvailable) source.setTileLoadFunction((tile, url) => {
     const [z, x, y] = tile.getTileCoord();
-    const request = () => sourceId === "__osm__" ? api.osmBasemapTile(z,x,y) : api.mapPreviewTile(sourceId, sourceId ? null : url,z,x,y);
-    void queuedTile(request).then(encoded => { ((tile as ImageTile).getImage() as HTMLImageElement).src = nativeImage(encoded); })
+    // OpenLayers can render a world copy with an X outside the native tile grid.
+    const worldWidth = 2 ** z;
+    const wrappedX = ((x % worldWidth) + worldWidth) % worldWidth;
+    const generation = getGeneration?.();
+    const current = () => generation === getGeneration?.();
+    const request = () => {
+      // A refresh invalidates queued work. Already dispatched IPC calls still
+      // share the same concurrency cap, but cannot paint into the next view.
+      if (!current()) throw new Error("Tile superseded");
+      return sourceId === "__osm__" ? api.osmBasemapTile(z,wrappedX,y) : api.mapPreviewTile(sourceId, sourceId ? null : url,z,x,y);
+    };
+    void queuedTile(request).then(encoded => {
+      if (!current()) { tile.setState(3); return; }
+      ((tile as ImageTile).getImage() as HTMLImageElement).src = nativeImage(encoded);
+    })
       .catch(() => tile.setState(3));
   });
   return source;
 }
 
-export function MapView({ conversationId, bounds, boundary, tileGrids, completedTiles, preview, theme }: {
+export function MapView({ conversationId, active = true, inputName, bounds, boundary, tileGrids, completedTiles, preview, theme, onOpenNetwork }: {
+  active?: boolean; inputName?: string;
+  onOpenNetwork?:()=>void;
   conversationId: string; bounds: Bounds | null; boundary: BoundaryGeometry | null; tileGrids: PlanTileGrid[];
   completedTiles: number | null; preview: ArtifactPreview | null; missingTiles: number; theme: "light" | "dark";
 }) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<Map | null>(null);
+  const lastFit = useRef<{ key: string; size: string; center: number[]; resolution: number; rotation: number } | null>(null);
+  const retry=useRef<(()=>void)|null>(null);
+  const [health,setHealth]=useState<BasemapHealth>('ready');
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
   const [capture, setCapture] = useState("");
@@ -63,9 +83,13 @@ export function MapView({ conversationId, bounds, boundary, tileGrids, completed
     if (!container.current || !conversationId) return;
     let disposed = false;
     const saved = readMapSession(localStateStore, conversationId);
-    const base = new TileLayer({ source: tileSource("https://tile.openstreetmap.org/{z}/{x}/{y}.png", "__osm__"), properties: { id: "osm", name: "OpenStreetMap", geodStatus: "ready" } });
+    let generation=0;
+    const base = new TileLayer({ source: tileSource("https://tile.openstreetmap.org/{z}/{x}/{y}.png", "__osm__",undefined,()=>generation), properties: { id: "osm", name: "OpenStreetMap", geodStatus: "ready" } });
     const map = new Map({ target: container.current, controls: [], layers: [base], view: new View({ center: fromLonLat([108,35]), zoom: 3, maxZoom: 22 }) });
     mapRef.current = map;
+    setHealth('ready');
+    const observer=watchBasemap(map,base,setHealth);
+    retry.current=()=>{generation++;observer.retry()};
     const bridge = new OpenLayersBridge(map);
     const commands: MapCommand[] = [];
     let restoring = true;
@@ -196,7 +220,7 @@ export function MapView({ conversationId, bounds, boundary, tileGrids, completed
       if (resizeFrame !== null) return;
       resizeFrame = requestAnimationFrame(() => { resizeFrame = null; if (!disposed) map.updateSize(); });
     }); resize.observe(container.current);
-    return () => { persist(); disposed = true; detach?.(); resize.disconnect(); if (resizeFrame !== null) cancelAnimationFrame(resizeFrame); bridge.dispose(); map.setTarget(undefined); map.dispose(); mapRef.current = null; };
+    return () => { persist(); disposed = true; generation++;observer.dispose();retry.current=null;detach?.(); resize.disconnect(); if (resizeFrame !== null) cancelAnimationFrame(resizeFrame); bridge.dispose(); map.setTarget(undefined); map.dispose(); mapRef.current = null; };
   }, [conversationId]);
 
   useEffect(() => {
@@ -212,14 +236,51 @@ export function MapView({ conversationId, bounds, boundary, tileGrids, completed
         addVector("task-coverage",taskTileCoverage(tileGrids,completedTiles ?? 0),new Style({fill:new Fill({color:"rgba(36,119,79,0.28)"})}));
       }
     }
-    if (boundary) addVector("plan-boundary",{type:"Feature",properties:{},geometry:{type:"MultiPolygon",coordinates:boundary.polygons}},vectorStyle(theme));
+    if (boundary) addVector(inputName ? "input-boundary" : "plan-boundary",{type:"Feature",properties:{},geometry:{type:"MultiPolygon",coordinates:boundary.polygons}},vectorStyle(theme));
     else if (bounds) addVector("plan-extent",{type:"Feature",properties:{},geometry:{type:"Polygon",coordinates:[[[bounds[0],bounds[1]],[bounds[2],bounds[1]],[bounds[2],bounds[3]],[bounds[0],bounds[3]],[bounds[0],bounds[1]]]]}},vectorStyle(theme));
-  }, [ready,boundary,tileGrids,completedTiles,preview,theme,bounds]);
-  useEffect(() => { if (ready && bounds) mapRef.current?.getView().fit(transformExtent(bounds,"EPSG:4326","EPSG:3857"),{padding:[70,70,70,70],maxZoom:15,duration:500}); }, [bounds,ready]);
+  }, [ready,boundary,tileGrids,completedTiles,preview,theme,bounds,inputName]);
+  // The other tab may stay mounted with zero size. Fit only after layout
+  // has settled, and keep any pan/zoom the user made after the last fit.
+  useEffect(() => {
+    if (!bounds) { lastFit.current = null; return; }
+    const map = mapRef.current;
+    if (!map || !active || !ready) return;
+    const key = JSON.stringify([conversationId, bounds]);
+    const fitRange = () => {
+      const target = map.getTargetElement();
+      const size = map.getSize();
+      if (!target?.getClientRects().length || !size || size[0] < 100 || size[1] < 140) return;
+      const view = map.getView();
+      const previous = lastFit.current;
+      const current = view.getCenter();
+      const dimensions = size.join("x");
+      if (previous?.key === key && (previous.size === dimensions || view.getInteracting() || view.getAnimating() ||
+        previous.resolution !== view.getResolution() || previous.rotation !== view.getRotation() ||
+        previous.center.some((v, i) => v !== current?.[i]))) return;
+      view.fit(transformExtent(bounds,"EPSG:4326","EPSG:3857"), {
+        size, padding: [76, 40, 45, 40], maxZoom: 17,
+      });
+      const center = view.getCenter(), resolution = view.getResolution();
+      if (center && resolution != null) {
+        lastFit.current = { key, size: dimensions, center: [...center], resolution, rotation: view.getRotation() };
+      }
+    };
+    map.on("change:size", fitRange);
+    const frame = requestAnimationFrame(() => { map.updateSize(); fitRange(); });
+    return () => { cancelAnimationFrame(frame); map.un("change:size", fitRange); };
+  }, [active, bounds, conversationId, ready]);
 
   return <div className={ready ? "map-shell" : "map-shell map-fallback"}>
     <div ref={container} className="map-canvas" aria-label={t("当前对话地图")} />
-    {ready && mapRef.current && <ManualBoundaries key={conversationId} map={mapRef.current} conversationId={conversationId} theme={theme} planBoundary={boundary && bounds ? { name: "当前任务范围", bounds, geometry: boundary, polygonCount: boundary.polygons.length } : null}/>} 
+    {ready && mapRef.current && <ManualBoundaries key={conversationId} map={mapRef.current} conversationId={conversationId} theme={theme} planBoundary={boundary && bounds ? { name: inputName ?? "当前任务范围", bounds, geometry: boundary, polygonCount: boundary.polygons.length } : null}/>}
+    {ready && <div className="map-attribution">{preview && <span>{preview.attribution} · </span>}<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a></div>}
+    {ready && health!=='ready' && !error && !capture && <div className="map-health" data-state={health} role="status">
+      <span>{health==='loading'?t('正在加载底图…'):health==='partial'?t('部分底图瓦片未能加载'):health==='slow'?t('底图加载较慢'):t('当前范围的底图暂时打不开')}</span>
+      {health!=='loading' && <>
+        <Button variant="ghost" size="sm" onClick={()=>retry.current?.()}><RefreshCw size={13}/>{t("重试")}</Button>
+        {onOpenNetwork && <Button variant="ghost" size="sm" onClick={onOpenNetwork}>{t('网络设置')}</Button>}
+      </>}
+    </div>}
     {error && <div className="map-tool-error" role="alert">{localize(error)}<Button size="icon" variant="ghost" onClick={() => setError("")} aria-label={t("关闭地图错误")}><X size={16}/></Button></div>}
     {capture && <div className="map-capture-preview"><div><strong>{t("地图截图")}</strong><Button size="icon" variant="ghost" aria-label={t("关闭地图截图")} onClick={() => setCapture("")}><X size={16}/></Button></div><img src={capture} alt={t("当前地图截图")}/></div>}
   </div>;

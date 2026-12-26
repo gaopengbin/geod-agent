@@ -44,7 +44,7 @@ fn status(base:&Path,owner:&str)->Value{
     let p=package();let installed=root(base,&p).exists();let ready=verify(&root(base,&p),&p);
     let cached=fs::metadata(base.join("cache").join(&p.filename)).is_ok_and(|m|m.len()==p.download_bytes)&&hash(&base.join("cache").join(&p.filename)).ok().as_deref()==Some(&p.sha256);
     let active=INSTALLS.lock().ok().and_then(|jobs|jobs.iter().find(|(_, (user,_))|user==owner).map(|(id,_)|id.clone()));
-    json!({"supported":cfg!(all(windows,target_arch="x86_64")),"version":p.version,"installed":installed,"ready":ready,"enabled":ready&&enabled(&account(base,owner).join("settings.json")),"downloadBytes":if ready||cached{0}else{p.download_bytes},"installedBytes":p.executable_bytes,"activeRequestId":active,"sourceUrl":"https://github.com/rtk-ai/rtk/releases/tag/v0.40.0"})
+    json!({"supported":cfg!(all(windows,target_arch="x86_64")),"version":p.version,"installed":installed,"ready":ready,"enabled":ready&&enabled(&account(base,owner).join("settings.json")),"downloadBytes":if ready||cached{0}else{p.download_bytes},"installedBytes":p.executable_bytes,"activeRequestId":active,"canTryDirect":can_try_direct(&p),"archiveName":p.filename,"sourceUrl":format!("https://github.com/rtk-ai/rtk/releases/tag/v{}",p.version)})
 }
 /// Local configuration only; never transmitted to the model provider.
 pub(crate) fn descriptor(owner:&str)->Option<Value>{
@@ -66,7 +66,70 @@ pub(crate) async fn rtk_set_enabled(app:AppHandle,value:bool)->Result<Value,AppE
 }
 fn check_cancel(cancel:&AtomicBool)->Result<(),AppError>{if cancel.load(Ordering::Relaxed){Err(error("RTK_INSTALL_CANCELLED","安装已取消，可稍后重试"))}else{Ok(())}}
 fn progress(app:&AppHandle,id:&str,phase:&str,bytes:u64,total:u64){let _=app.emit("geod:rtk-install-progress",json!({"requestId":id,"phase":phase,"bytes":bytes,"total":total}));}
-fn install(app:&AppHandle,base:&Path,archive_path:Option<&Path>,id:&str,cancel:&AtomicBool)->Result<(),AppError>{
+// Never expose signed redirect URLs, proxy credentials or an upstream HTML body in the UI.
+fn download_status(status: u16) -> AppError {
+    let (code, hint) = match status {
+        401 | 403 | 451 => ("RTK_DOWNLOAD_DENIED", "下载请求被拒绝，请检查网络访问权限"),
+        404 | 410 => ("RTK_DOWNLOAD_MISSING", "找不到此版本的安装包，请检查应用更新"),
+        407 => ("RTK_PROXY", "代理要求身份验证，请检查代理设置"),
+        408 | 504 => ("RTK_DOWNLOAD_TIMEOUT", "下载服务响应超时，请检查网络"),
+        429 => ("RTK_RATE_LIMIT", "下载请求过于频繁，请稍后再试"),
+        500..=599 => ("RTK_DOWNLOAD_SERVICE", "下载服务暂时不可用，请稍后再试"),
+        _ => ("RTK_DOWNLOAD_FAILED", "下载服务返回了意外响应，请检查网络"),
+    };
+    error(code, &format!("{hint}（HTTP {status}）"))
+}
+
+fn system_proxy_selected(settings: &crate::network::NetworkSettings, proxy: Option<&str>) -> bool {
+    settings.mode == crate::network::ProxyMode::Auto && proxy.is_some()
+}
+
+fn can_try_direct(p: &Package) -> bool {
+    crate::network::read().is_ok_and(|settings| {
+        crate::network::resolve(&settings, &p.url)
+            .is_ok_and(|(proxy,_)| system_proxy_selected(&settings, proxy.as_deref()))
+    })
+}
+
+fn download_response(p: &Package, direct_once: bool) -> Result<reqwest::blocking::Response, AppError> {
+    let settings = crate::network::read().map_err(|_| error("RTK_PROXY", "无法读取下载代理设置"))?;
+    let (configured, source) = crate::network::resolve(&settings, &p.url)
+        .map_err(|_| error("RTK_PROXY", "无法读取下载代理设置"))?;
+    // Never silently change routes. Reject a stale one-shot action if the user now requires a manual proxy.
+    if direct_once && !system_proxy_selected(&settings, configured.as_deref()) {
+        return Err(error("RTK_ROUTE_CHANGED", "网络设置已更改，请按当前设置下载"));
+    }
+    let proxy = if direct_once { None } else { configured };
+    eprintln!("GeoD RTK download: source={source}, direct_once={direct_once}, proxied={}", proxy.is_some());
+    let builder = reqwest::blocking::Client::builder()
+        .user_agent(concat!("GeoD-Agent/", env!("CARGO_PKG_VERSION")))
+        .https_only(true)
+        .connect_timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(180));
+    let client = crate::network::apply_blocking(builder, proxy.as_deref())
+        .map_err(|_| error("RTK_PROXY", "下载代理不可用"))?
+        .build().map_err(|_| error("RTK_DOWNLOAD_FAILED", "无法准备组件下载"))?;
+    let response = client.get(&p.url).send().map_err(|e| {
+        if e.is_timeout() {
+            error("RTK_DOWNLOAD_TIMEOUT", "连接 GitHub 超时，请检查网络与代理")
+        } else if e.is_redirect() {
+            error("RTK_REDIRECT", "GitHub 下载跳转异常，请检查网络与代理")
+        } else if proxy.is_some() && e.is_connect() {
+            error("RTK_PROXY", "无法通过当前代理连接 GitHub，请检查代理设置")
+        } else {
+            error("RTK_NETWORK", "无法连接 GitHub 下载服务，请检查网络与代理")
+        }
+    })?;
+    if response.status() != reqwest::StatusCode::OK {
+        return Err(download_status(response.status().as_u16()));
+    }
+    if response.content_length().is_some_and(|n| n != p.download_bytes) {
+        return Err(error("RTK_INVALID", "下载文件大小与官方安装包不符，已停止安装"));
+    }
+    Ok(response)
+}
+
+fn install(app:&AppHandle,base:&Path,archive_path:Option<&Path>,direct_once:bool,id:&str,cancel:&AtomicBool)->Result<(),AppError>{
     directory(base)?;let lock_path=base.join("install.lock");if lock_path.exists()&&!regular(&lock_path,false){return Err(error("RTK_STORAGE","组件安装锁无效"));}
     let lock=fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(lock_path).map_err(|_|error("RTK_STORAGE","无法准备组件安装"))?;
     loop{check_cancel(cancel)?;match fs2::FileExt::try_lock_exclusive(&lock){Ok(())=>break,Err(e) if e.kind()==std::io::ErrorKind::WouldBlock=>std::thread::sleep(Duration::from_millis(100)),Err(_)=>return Err(error("RTK_STORAGE","组件安装暂时不可用"))}}
@@ -79,17 +142,15 @@ fn install(app:&AppHandle,base:&Path,archive_path:Option<&Path>,id:&str,cancel:&
             if !regular(path,false)||fs::metadata(path).map(|m|m.len()).ok()!=Some(p.download_bytes){return Err(error("RTK_INVALID","请选择官方 RTK 0.40.0 Windows 安装包"));}
             fs::copy(path,part.path()).map_err(|_|error("RTK_STORAGE","无法读取本地安装包"))?;
         }else{
-            let proxy=crate::network::proxy_for(&p.url).map_err(|_|error("RTK_DOWNLOAD_FAILED","无法读取下载代理设置"))?;
-            let client=crate::network::apply_blocking(reqwest::blocking::Client::builder().connect_timeout(Duration::from_secs(15)).timeout(Duration::from_secs(180)),proxy.as_deref()).map_err(|_|error("RTK_DOWNLOAD_FAILED","下载代理不可用"))?.build().map_err(|_|error("RTK_DOWNLOAD_FAILED","无法准备组件下载"))?;
             progress(app,id,"downloading",0,p.download_bytes);
-            let mut response=client.get(&p.url).send().and_then(|r|r.error_for_status()).map_err(|_|error("RTK_DOWNLOAD_FAILED","组件下载失败，请重试或从本地安装"))?;
-            if response.content_length().is_some_and(|n|n!=p.download_bytes){return Err(error("RTK_INVALID","组件下载大小不符"));}
+            let mut response=download_response(&p,direct_once)?;
             let mut bytes=0;let mut buffer=[0;65536];let mut last=std::time::Instant::now();
-            loop{check_cancel(cancel)?;let n=response.read(&mut buffer).map_err(|_|error("RTK_DOWNLOAD_FAILED","组件下载中断，请重试"))?;if n==0{break;}bytes+=n as u64;
+            loop{check_cancel(cancel)?;let n=response.read(&mut buffer).map_err(|_|error("RTK_INTERRUPTED","组件传输中断，请检查网络或从本地安装"))?;if n==0{break;}bytes+=n as u64;
                 if bytes>p.download_bytes{return Err(error("RTK_INVALID","组件下载超过大小上限"));}
                 file.write_all(&buffer[..n]).map_err(|_|error("RTK_STORAGE","组件下载保存失败"))?;
                 if last.elapsed()>Duration::from_millis(150){progress(app,id,"downloading",bytes,p.download_bytes);last=std::time::Instant::now();}
             }
+            if bytes!=p.download_bytes{return Err(error("RTK_INTERRUPTED","下载未完成，已丢弃不完整的安装包"));}
         }
         drop(file);check_cancel(cancel)?;progress(app,id,"verifying",p.download_bytes,p.download_bytes);
         if fs::metadata(part.path()).map(|m|m.len()).ok()!=Some(p.download_bytes)||hash(part.path())?!=p.sha256{return Err(error("RTK_INVALID","组件安装包校验失败"));}
@@ -110,7 +171,7 @@ fn install(app:&AppHandle,base:&Path,archive_path:Option<&Path>,id:&str,cancel:&
     fs::rename(staging.path(),destination).map_err(|_|error("RTK_STORAGE","无法完成组件安装"))?;Ok(())
 }
 #[tauri::command]
-pub(crate) async fn rtk_install(app:AppHandle,archive_path:Option<String>,request_id:String)->Result<Value,AppError>{
+pub(crate) async fn rtk_install(app:AppHandle,archive_path:Option<String>,direct_once:Option<bool>,request_id:String)->Result<Value,AppError>{
     if !cfg!(all(windows,target_arch="x86_64")){return Err(error("RTK_UNSUPPORTED","此组件目前支持 Windows x64"));}
     let owner=owner(&app)?;let storage=base()?;if request_id.is_empty()||request_id.len()>80||!request_id.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'){return Err(error("RTK_INSTALL_INVALID","安装请求标识无效"));}
     let cancel=Arc::new(AtomicBool::new(false));{
@@ -119,7 +180,7 @@ pub(crate) async fn rtk_install(app:AppHandle,archive_path:Option<String>,reques
         jobs.insert(request_id.clone(),(owner.clone(),cancel.clone()));
     }
     let handle=app.clone();let id=request_id.clone();let flag=cancel.clone();
-    let result=tauri::async_runtime::spawn_blocking(move||install(&handle,&storage,archive_path.as_deref().map(Path::new),&id,&flag)).await;
+    let result=tauri::async_runtime::spawn_blocking(move||install(&handle,&storage,archive_path.as_deref().map(Path::new),direct_once.unwrap_or(false),&id,&flag)).await;
     if let Ok(mut jobs)=INSTALLS.lock(){jobs.remove(&request_id);}
     result.map_err(|_|error("RTK_INSTALL_FAILED","组件安装中断"))??;check_cancel(&cancel)?;
     if crate::rtk_runtime::owner(&app)?!=owner{return Err(error("ACCOUNT_CHANGED","账号已切换，组件已缓存，请在当前账号启用"));}
@@ -135,6 +196,39 @@ pub(crate) fn rtk_install_cancel(app:AppHandle,request_id:String)->Result<Value,
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn one_shot_direct_is_not_offered_for_a_manual_proxy_or_direct_connection() {
+        use crate::network::{NetworkSettings, ProxyMode};
+        let mut settings = NetworkSettings::default();
+        let proxy = Some("http://127.0.0.1:4567");
+        assert!(system_proxy_selected(&settings, proxy));
+        assert!(!system_proxy_selected(&settings, None));
+        settings.mode = ProxyMode::Manual;
+        assert!(!system_proxy_selected(&settings, proxy));
+        settings.mode = ProxyMode::Direct;
+        assert!(!system_proxy_selected(&settings, proxy));
+    }
+
+    #[test]
+    fn download_failures_have_safe_actionable_messages() {
+        for (status, expected) in [(403,"RTK_DOWNLOAD_DENIED"),(407,"RTK_PROXY"),(404,"RTK_DOWNLOAD_MISSING"),
+            (429,"RTK_RATE_LIMIT"),(503,"RTK_DOWNLOAD_SERVICE"),(504,"RTK_DOWNLOAD_TIMEOUT"),(206,"RTK_DOWNLOAD_FAILED")] {
+            let issue = download_status(status);
+            assert_eq!(issue.code,expected);
+            assert!(issue.message.contains(&format!("HTTP {status}")));
+            assert!(!issue.message.contains("://"));
+        }
+    }
+
+    #[test]
+    #[ignore = "explicit live test reads the pinned public archive, without installing"]
+    fn live_package_download() {
+        let p = package();
+        let mut bytes = Vec::new();
+        download_response(&p,std::env::var_os("GEOD_TEST_RTK_DIRECT_ONCE").is_some()).unwrap().take(p.download_bytes+1).read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes.len() as u64, p.download_bytes);
+        assert_eq!(format!("{:x}",Sha256::digest(&bytes)),p.sha256);
+    }
     #[test]fn pinned_binary_and_license_are_required(){let dir=tempfile::tempdir().unwrap();let mut p=package();fs::write(dir.path().join("rtk.exe"),b"binary").unwrap();fs::write(dir.path().join("LICENSE.txt"),b"license").unwrap();p.executable_bytes=6;p.executable_sha256=format!("{:x}",Sha256::digest(b"binary"));p.license_sha256=format!("{:x}",Sha256::digest(b"license"));assert!(verify(dir.path(),&p));fs::write(dir.path().join("rtk.exe"),b"tamper").unwrap();assert!(!verify(dir.path(),&p));}
     #[test]fn account_enable_is_scoped_and_persistent(){let dir=tempfile::tempdir().unwrap();save_enabled(dir.path(),"one",true).unwrap();assert!(enabled(&account(dir.path(),"one").join("settings.json")));assert!(!enabled(&account(dir.path(),"two").join("settings.json")));save_enabled(dir.path(),"one",false).unwrap();assert!(!enabled(&account(dir.path(),"one").join("settings.json")));}
     #[test]fn cancellation_is_explicit(){let flag=AtomicBool::new(true);assert_eq!(check_cancel(&flag).unwrap_err().code,"RTK_INSTALL_CANCELLED");}

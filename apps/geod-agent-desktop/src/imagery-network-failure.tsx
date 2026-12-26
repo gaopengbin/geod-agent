@@ -5,7 +5,7 @@ import {Button} from '@/components/motion/button/base';
 import {Loader2} from './icons';
 
 const networkMessages={
- timeout:'等待图源响应超时。',
+ timeout:'图源连接超时',
  tls:'与图源建立安全连接失败。',
  dns:'无法解析图源域名。',
  proxy:'连接图源时代理失败。',
@@ -41,9 +41,14 @@ export function ImageryNetworkFailure({stored,onOpenNetwork,failure}:{stored:Sto
   finally{clearTimeout(timer!);setChecking(false);}
  }
  return <section className="task-network-failure" aria-label={t('图源网络故障')}>
-  <p role="alert">{limited?t('图源限制了下载频率（HTTP 429）。'):rejected?t('图源拒绝了下载请求。'):t(network?networkMessages[network]: '未能连接到影像图源（SOURCE_NETWORK）。')}{access&&` HTTP ${access.httpStatus} · ${access.host}`}</p>
-  <p>{limited?t('请等待图源恢复后重试此任务。已有缓存会按原任务参数复用。'):rejected?t('请核对下载接口地址、对应服务授权和网络出口。在线预览与批量下载的请求条件可能不同；现有任务和缓存已保留。'):t('已创建任务的下载不消耗 AI Credits。请检查图源服务或网络代理，再重试下载。')}</p>
-  {!limited&&<div className="task-actions"><Button size="sm" variant="secondary" disabled={checking} onClick={()=>void check()}>{checking&&<Loader2 size={14} className="animate-spin"/>}{checking?t('检测中…'):t('检测图源连接')}</Button>{onOpenNetwork&&<Button size="sm" variant="ghost" onClick={onOpenNetwork}>{t('网络与代理')}</Button>}</div>}
+  <strong role="alert">{limited?t("图源限制了下载频率"):rejected?t("图源拒绝了下载请求。"):t(network?networkMessages[network]:"未能连接到影像图源")}</strong>
+  <p>{limited?t("已有缓存会保留，请稍后恢复原任务。"):rejected?t("任务与缓存已保留。请核对下载接口和服务授权，预览与批量下载的权限可能不同。"):t("任务与缓存已保留。请检查图源连接和代理设置。")}</p>
+  <details className="task-diagnostic"><summary>{t("诊断详情")}</summary>
+    <p><code>{failure?.errorCode ?? "SOURCE_NETWORK"}</code>{access&&` · HTTP ${access.httpStatus} · ${access.host}`}</p>
+    {access && <p>{access.sourceId} · {t(access.authenticationConfigured ? "已配置凭证" : "未配置凭证")}</p>}
+    <p>{t("已创建任务的下载不消耗 AI Credits。")}</p>
+  </details>
+  {!limited&&<div className="task-actions"><Button size="sm" variant="secondary" disabled={checking || !stored.plan.tileGrids.length} onClick={()=>void check()}>{checking&&<Loader2 size={14} className="animate-spin"/>}{checking?t('检测中…'):t('检测图源连接')}</Button>{onOpenNetwork&&<Button size="sm" variant="ghost" onClick={onOpenNetwork}>{t('网络与代理')}</Button>}</div>}
   {result&&<p role="status">{result}</p>}
  </section>;
 }

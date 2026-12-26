@@ -34,6 +34,13 @@ export class ConversationSession {
   set<T>(key:string,value:T|((previous:T)=>T)) {
     const previous=this.values.get(key) as T;
     const next=typeof value==='function'?(value as (previous:T)=>T)(previous):value;
+    if(key==='boundary') {
+      // Store a reference only. Geometry stays in the scoped native boundary
+      // store. An explicit clear invalidates even a still-pending restore.
+      const id=(next as {boundaryId?:string}|null)?.boundaryId;
+      if(this.values.get("activeBoundaryId")!==id)this.set("activeBoundaryId",id);
+      this.set("restoringBoundary",false);
+    }
     if(Object.is(previous,next))return;
     this.values.set(key,next);this.dirty();notify(this.listeners);
   }
@@ -51,7 +58,7 @@ export class ConversationSession {
     if(replyId)this.set('readReplyId',replyId);
   }
   snapshot():Partial<SavedChat> {
-    const fields=['messages','display','pendingId','planId','planIds','contextCompressed','lastInputTokens','codexContext','completedReplyId','readReplyId','nativeRun'] as const;
+    const fields=['messages','display','pendingId','planId','planIds','contextRevision','contextCompressed','lastInputTokens','codexContext','completedReplyId','readReplyId','nativeRun','activeBoundaryId'] as const;
     const result:Record<string,unknown>={};
     for(const key of fields)if(this.values.has(key))result[key]=this.values.get(key)??undefined;
     const workspace=this.values.get('workspace') as {directory?:string}|null;
@@ -91,10 +98,12 @@ export function conversationSessionSeed(chat?:SavedChat,pending?:PendingGenerati
   const saved=pending?.committed??chat;
   let boundary=null,boundaryError='';
   try{boundary=pending?pendingBoundary(pending):null;}catch(error){boundaryError=String(error instanceof Error?error.message:error);}
-  return {messages:pending?.messages??saved?.messages??[],display:restoreMcpSetup(restoreUserInputRecords(saved?.display??pending?.display??[])),
+  const activeBoundaryId=pending?boundary?.boundaryId:
+    typeof chat?.activeBoundaryId==="string"&&chat.activeBoundaryId?chat.activeBoundaryId:undefined;
+  return {activeBoundaryId,restoringBoundary:!!activeBoundaryId&&!boundary,messages:pending?.messages??saved?.messages??[],display:restoreMcpSetup(restoreUserInputRecords(saved?.display??pending?.display??[])),
     completedReplyId:saved?.completedReplyId??chat?.completedReplyId??'',readReplyId:saved?.readReplyId??chat?.readReplyId??'',
     pendingId:pending&&!pending.committed?pending.generationId:chat?.pendingId??'',pendingNeedsReview:!!pending&&!pending.committed,
     planId:saved?.planId??'',planIds:saved?chatPlanIds(saved):[],planReady:!!saved?.planId,
-    contextCompressed:!!saved?.contextCompressed,lastInputTokens:saved?.lastInputTokens??null,codexContext:saved?.codexContext??null,
+    contextRevision:saved?.contextRevision??chat?.contextRevision,contextCompressed:!!saved?.contextCompressed,lastInputTokens:saved?.lastInputTokens??null,codexContext:saved?.codexContext??null,
     nativeRun:chat?.nativeRun??null,boundary,error:boundaryError};
 }

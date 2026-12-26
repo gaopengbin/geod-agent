@@ -132,7 +132,7 @@ export interface ScheduleRun { runId:string; scheduleId:string; scheduledAt:stri
 export interface Approval { approvalId: string; planId: string; planHash: string; approvedAt: string }
 export interface Job { jobId: string; planId: string; approvalId: string; planHash: string; state: JobState; version: number; createdAt: string }
 export type FailureDiagnostic = {kind:"storage";report:{volumes:{locations:{role:string;path:string;requiredBytes:number}[];requiredBytes:number;availableBytes:number;sufficient:boolean}[]}} | {kind:"sourceAccess";httpStatus:number;host:string;sourceId:string;authenticationConfigured:boolean} | {kind:"network";cause:"timeout"|"tls"|"dns"|"proxy"|"connect"|"response_body"|"request"};
-export interface JobEvent { jobId: string; seq: number; occurredAt: string; state: JobState; processingStage?: "assembling" | "reprojecting"; errorCode?: string; completedTiles?: number; totalTiles?: number; failureDiagnostic?:FailureDiagnostic; diagnostic?:{failed_source?:number|null} }
+export interface JobEvent { jobId: string; seq: number; occurredAt: string; state: JobState; processingStage?: "assembling" | "reprojecting" | "writing"; errorCode?: string; completedTiles?: number; totalTiles?: number; failureDiagnostic?:FailureDiagnostic; diagnostic?:{failed_source?:number|null} }
 export interface Asset { crs: string; crsDefinition?: string; geoTransform?: number[]; id: string; kind: string; role: string; path: string; bytes: number; sha256: string; bounds: Bounds; width?: number; height?: number }
 export interface Manifest { name: string; bounds: Bounds; assets: Asset[]; quality: { status: string; missingTiles: number; missing?: { zoom: number; x: number; y: number }[]; warnings: string[] }; provenance: { source: string; attribution: string; retrievedAt: string }[] }
 export interface ArtifactPreview { dataUrl: string; bounds: Bounds; attribution: string }
@@ -267,7 +267,7 @@ export const api = {
   sourcesGet: (sourceId: string) => invoke<RegisteredSource | null>("sources_get", { sourceId }),
   gisSkillsList:()=>invoke<GisSkill[]>("gis_skills_list"),
   rtkStatus:()=>invoke<RtkStatus>("rtk_status"),
-  rtkInstall:(requestId:string,archivePath:string|null=null)=>invoke<RtkStatus>("rtk_install",{requestId,archivePath}),
+  rtkInstall:(requestId:string,archivePath:string|null=null,directOnce=false)=>invoke<RtkStatus>("rtk_install",{requestId,archivePath,directOnce}),
   rtkSetEnabled:(value:boolean)=>invoke<RtkStatus>("rtk_set_enabled",{value}),
   rtkInstallCancel:(requestId:string)=>invoke<{cancelled:boolean}>("rtk_install_cancel",{requestId}),
   gisInstallPrepare:(id:string,requireTools=false)=>invoke<GisInstallOffer>("gis_install_prepare",{id,requireTools}),
@@ -336,9 +336,9 @@ export const api = {
   conversationAttachmentsList:(conversationId:string)=>invoke<{images:ImageAttachment[];documents:DocumentAttachment[]}>("conversation_attachments_list",{conversationId}),
   documentAttachmentsList:(conversationId:string)=>invoke<DocumentAttachment[]>("document_attachments_list",{conversationId}),
   documentAttachmentRead:(conversationId:string,id:string,offset?:number,limit?:number)=>invoke<DocumentRead>("document_attachment_read",{conversationId,id,offset,limit}),
-  codexTurn: (runId: string, conversationId: string, input: string, history: AgentMessage[], onEvent: (event: CodexEvent) => void, images?:ImageAttachment[],documents?:DocumentAttachment[]) => {
+  codexTurn: (runId: string, conversationId: string, input: string, history: AgentMessage[], onEvent: (event: CodexEvent) => void, images?:ImageAttachment[],documents?:DocumentAttachment[], options?: {contextRevision?:string;skillName?:string}) => {
     const events = new Channel<CodexEvent>(); events.onmessage = onEvent;
-    return invoke<CodexResult>("codex_turn", { runId, conversationId, input, history, events,images:images?.map(image=>image.id),documentIds:documents?.map(document=>document.id) });
+    return invoke<CodexResult>("codex_turn", { runId, conversationId, input, history, events, contextRevision:options?.contextRevision, skillName:options?.skillName, images:images?.map(image=>image.id),documentIds:documents?.map(document=>document.id) });
   },
   codexCommand: (runId: string, command: Record<string, unknown>) => invoke<void>("codex_command", { runId, command }),
   codexRunReconnect:(runId:string,conversationId:string,afterSequence:number,onEvent:(event:CodexEvent)=>void)=>{
@@ -399,8 +399,8 @@ export interface DesktopSettings {version:string;development:boolean;autostart:b
 export interface DesktopUpdate {state:"unconfigured"|"upToDate"|"available"|"ready";currentVersion?:string;version?:string;notes?:string|null;publishedAt?:string|null;bytes?:number;verified?:boolean}
 export interface DesktopUpdateProgress {phase:"downloading"|"verifying"|"ready";downloaded?:number;total?:number|null}
 
-export interface GisSkill {id:string;name:string;description:string;tools:string[];installed:boolean;enabled:boolean;ready:boolean;downloadBytes:number;installedBytes:number}
-export interface RtkStatus {supported:boolean;version:string;installed:boolean;ready:boolean;enabled:boolean;downloadBytes:number;installedBytes:number;activeRequestId:string|null;sourceUrl:string}
+export interface GisSkill {id:string;skillId?:string|null;name:string;description:string;tools:string[];installed:boolean;enabled:boolean;ready:boolean;downloadBytes:number;installedBytes:number}
+export interface RtkStatus {supported:boolean;archiveName?:string;canTryDirect?:boolean;version:string;installed:boolean;ready:boolean;enabled:boolean;downloadBytes:number;installedBytes:number;activeRequestId:string|null;sourceUrl:string}
 export interface RtkInstallProgress {requestId:string;phase:string;bytes:number;total:number}
 export interface GisInstallOffer {id:string;name:string;description:string;ready:boolean;enabled:boolean;downloadBytes:number;installedBytes:number;components:{id:string;ready:boolean;cached:boolean;downloadBytes:number;installedBytes:number}[]}
 export interface GisInstallProgress {requestId:string;featureId:string;phase:'checking'|'downloading'|'verifying'|'installing'|'ready';bytes:number;total:number;component?:string|null}

@@ -18,7 +18,7 @@ fn db(path:&Path)->Result<Connection,ServiceError>{
       CREATE TABLE IF NOT EXISTS stream_callbacks(owner TEXT,run TEXT,request TEXT,response TEXT,PRIMARY KEY(owner,run,request));
       CREATE TABLE IF NOT EXISTS stream_followups(owner TEXT,request TEXT,run TEXT,conversation TEXT,fingerprint TEXT,state TEXT,body TEXT,PRIMARY KEY(owner,request));").map_err(storage)?;Ok(db)
 }
-struct Stream {db:Connection,owner:String,run:String,conversation:String,sequence:u64,sink:Option<EventSink>}
+struct Stream {db:Connection,owner:String,run:String,conversation:String,sequence:u64,finished:bool,sink:Option<EventSink>}
 #[derive(Clone)]
 pub(crate) struct Hub {path:PathBuf,live:Arc<Mutex<HashMap<String,Arc<Mutex<Stream>>>>>}
 impl Hub {
@@ -27,10 +27,14 @@ impl Hub {
     pub fn begin(&self,owner:&str,run:&str,conversation:&str,sink:EventSink)->Result<EventSink,ServiceError>{
         let db=db(&self.path)?;
         if db.execute("INSERT OR IGNORE INTO stream_runs VALUES(?1,?2,?3,'running',NULL,NULL)",params![owner,run,conversation]).map_err(storage)?==0{return Err(err("CODEX_RUN_CONFLICT","执行标识已存在，请恢复原执行"));}
-        let stream=Arc::new(Mutex::new(Stream{db,owner:owner.into(),run:run.into(),conversation:conversation.into(),sequence:0,sink:Some(sink)}));
+        let stream=Arc::new(Mutex::new(Stream{db,owner:owner.into(),run:run.into(),conversation:conversation.into(),sequence:0,finished:false,sink:Some(sink)}));
         self.live.lock().unwrap().insert(Self::key(owner,run),stream.clone());
         Ok(Arc::new(move|mut value|{
-            let mut s=stream.lock().unwrap();s.sequence+=1;
+            let mut s=stream.lock().unwrap();
+            // A late model settlement is still recorded in the durable
+            // receipt and cost journals. It cannot reopen a finished turn.
+            if s.finished {return Ok(());}
+            s.sequence+=1;
             value["sequence"]=json!(s.sequence);value["runId"]=json!(s.run);value["conversationId"]=json!(s.conversation);value["emittedAt"]=json!(chrono::Utc::now().timestamp_millis());
             s.db.execute("INSERT INTO stream_events VALUES(?1,?2,?3,?4)",params![s.owner,s.run,s.sequence,value.to_string()]).map_err(storage)?;
             observe_followup(&s.db,&s.owner,&value)?;
@@ -39,10 +43,14 @@ impl Hub {
         }))
     }
     pub fn finish(&self,owner:&str,run:&str,result:&Result<Value,ServiceError>)->Result<(),ServiceError>{
+        let live=self.live.lock().unwrap().get(&Self::key(owner,run)).cloned();
+        let mut locked=live.as_ref().map(|s|s.lock().unwrap());
         let db=db(&self.path)?;
         let (status,body,error)=match result{Ok(value)=>(value["status"].as_str().unwrap_or("completed"),Some(value.to_string()),None),Err(error)=>("failed",None,Some(serde_json::to_string(error).unwrap()))};
         db.execute("UPDATE stream_runs SET status=?1,result=?2,error=?3 WHERE owner=?4 AND run=?5",params![status,body,error,owner,run]).map_err(storage)?;
         db.execute("UPDATE stream_followups SET state='outcome-unknown' WHERE owner=?1 AND run=?2 AND state='sending'",params![owner,run]).map_err(storage)?;
+        if let Some(s)=locked.as_mut(){s.finished=true;s.sink=None;}
+        drop(locked);
         self.live.lock().unwrap().remove(&Self::key(owner,run));Ok(())
     }
     pub fn reconnect(&self,owner:&str,run:&str,conversation:&str,after:u64,sink:EventSink)->Result<Value,ServiceError>{
@@ -73,7 +81,10 @@ impl Hub {
         Ok(json!({"status":if status=="running"&&live.is_none(){"unavailable"}else{&status},"result":result.and_then(|v|serde_json::from_str::<Value>(&v).ok()),"error":error.and_then(|v|serde_json::from_str::<Value>(&v).ok()),"repliedRequestIds":replied,"pendingCallbacks":pending}))
     }
     pub fn claim(&self,owner:&str,run:&str,conversation:&str,request:&str)->Result<Value,ServiceError>{
-        let mut db=db(&self.path)?;let tx=db.transaction().map_err(storage)?;
+        let mut db=db(&self.path)?;
+        // Reserve the writer before reading. In WAL mode an intervening pane's
+        // event can invalidate a deferred snapshot; busy_timeout cannot upgrade it.
+        let tx=db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(storage)?;
         let stored:Option<String>=tx.query_row("SELECT conversation FROM stream_runs WHERE owner=?1 AND run=?2",params![owner,run],|r|r.get(0)).optional().map_err(storage)?;
         if stored.as_deref()!=Some(conversation){return Err(err("CODEX_RUN_CONFLICT","工具请求与当前会话不匹配"));}
         let existing:Option<Option<String>>=tx.query_row("SELECT response FROM stream_callbacks WHERE owner=?1 AND run=?2 AND request=?3",params![owner,run,request],|r|r.get(0)).optional().map_err(storage)?;
@@ -86,7 +97,9 @@ impl Hub {
         tx.execute("INSERT INTO stream_callbacks VALUES(?1,?2,?3,?4) ON CONFLICT(owner,run,request) DO UPDATE SET response=excluded.response",params![owner,run,request,response.to_string()]).map_err(storage)?;tx.commit().map_err(storage)?;Ok(())
     }
     pub fn reserve(&self,owner:&str,run:&str,conversation:&str,request:&str,payload:&Value)->Result<bool,ServiceError>{
-        let mut db=db(&self.path)?;let tx=db.transaction().map_err(storage)?;
+        let mut db=db(&self.path)?;
+        // The same read/claim race applies to queued follow-ups.
+        let tx=db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(storage)?;
         let fingerprint=format!("{:x}",Sha256::digest(payload.to_string().as_bytes()));
         let old:Option<(String,String,String)>=tx.query_row("SELECT run,conversation,fingerprint FROM stream_followups WHERE owner=?1 AND request=?2",params![owner,request],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional().map_err(storage)?;
         if let Some((r,c,f))=old{if r!=run||c!=conversation||f!=fingerprint{return Err(err("CODEX_FOLLOWUP_CONFLICT","消息标识已用于其他内容，未重复提交"));}return Ok(false);}
@@ -114,6 +127,49 @@ fn observe_followup(db:&Connection,owner:&str,event:&Value)->Result<(),ServiceEr
 #[cfg(test)]mod tests{
  use super::*;
  fn setup()->(tempfile::TempDir,Hub){let dir=tempfile::tempdir().unwrap();let hub=Hub::new(dir.path().join("stream.sqlite"));(dir,hub)}
+ #[test]
+ fn callback_and_followup_reservations_wait_for_parallel_event_writes() {
+    let (_dir, hub) = setup();
+    let sink: EventSink = Arc::new(|_| Ok(()));
+    hub.begin("acct","one","west",sink.clone()).unwrap();
+    hub.begin("acct","two","east",sink).unwrap();
+    // While a different pane is writing, a deferred transaction can read an
+    // old snapshot and then fail immediately when it tries to become a writer.
+    let mut writer = db(&hub.path).unwrap();
+    let tx = writer.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).unwrap();
+    tx.execute("INSERT INTO stream_events VALUES ('acct','one',1,'{}')",[]).unwrap();
+    let start = Arc::new(std::sync::Barrier::new(3));
+    let claim = {
+        let h=hub.clone(); let gate=start.clone();
+        std::thread::spawn(move||{gate.wait();h.claim("acct","two","east","call")})
+    };
+    let reserve = {
+        let h=hub.clone(); let gate=start.clone();
+        std::thread::spawn(move||{gate.wait();h.reserve("acct","one","west","follow",&json!({"text":"keep"}))})
+    };
+    start.wait();
+    std::thread::sleep(Duration::from_millis(180));
+    tx.commit().unwrap();
+    let first=claim.join().unwrap();
+    let second=reserve.join().unwrap();
+    assert_eq!(first.unwrap()["state"],"claimed");
+    assert!(second.unwrap());
+    assert_eq!(hub.claim("acct","two","east","call").unwrap()["state"],"outcome-unknown");
+    assert_eq!(hub.claim("acct","one","west","call").unwrap()["state"],"claimed");
+    assert!(!hub.reserve("acct","one","west","follow",&json!({"text":"keep"})).unwrap());
+    assert!(hub.claim("acct","one","east","bad").is_err());
+ }
+ #[test]
+ fn a_late_gateway_response_never_appends_to_an_already_finished_turn(){
+    let (_dir,hub)=setup();
+    let emit=hub.begin("alice","run","chat",Arc::new(|v|{assert_eq!(v["type"],"model");Ok(())})).unwrap();
+    emit(json!({"type":"model"})).unwrap();
+    hub.finish("alice","run",&Err(err("CODEX_BRIDGE_PENDING","disconnected"))).unwrap();
+    emit(json!({"type":"generationResult"})).unwrap();
+    let db=db(&hub.path).unwrap();
+    let count:u64=db.query_row("SELECT count(*) FROM stream_events",[],|row|row.get(0)).unwrap();
+    assert_eq!(count,1);
+ }
  #[test]fn reconnect_replays_once_in_sequence_and_checks_owner(){let(_dir,hub)=setup();let sink=hub.begin("alice","run","chat",Arc::new(|_|Err(err("GONE","closed")))).unwrap();sink(json!({"type":"heartbeat"})).unwrap();sink(json!({"type":"event","method":"item/agentMessage/delta","params":{"delta":"一"}})).unwrap();let rows=Arc::new(Mutex::new(vec![]));let captured=rows.clone();let read:EventSink=Arc::new(move|v|{captured.lock().unwrap().push(v);Ok(())});let status=hub.reconnect("alice","run","chat",1,read.clone()).unwrap();assert_eq!(status["status"],"running");sink(json!({"type":"heartbeat"})).unwrap();assert_eq!(rows.lock().unwrap().iter().map(|v|v["sequence"].as_u64().unwrap()).collect::<Vec<_>>(),vec![2,3]);assert!(hub.reconnect("bob","run","chat",0,read.clone()).is_err());assert!(hub.reconnect("alice","run","other",0,read).is_err());}
  #[test]fn receipt_is_idempotent_and_terminal_unknown_never_claims_acceptance(){let(_dir,hub)=setup();hub.begin("a","r","c",Arc::new(|_|Ok(()))).unwrap();assert!(hub.reserve("a","r","c","id",&json!({"text":"x"})).unwrap());assert!(!hub.reserve("a","r","c","id",&json!({"text":"x"})).unwrap());assert!(hub.reserve("a","r","c","id",&json!({"text":"y"})).is_err());hub.finish("a","r",&Ok(json!({"status":"interrupted"}))).unwrap();assert_eq!(hub.followup("a","c","id").unwrap()["state"],"outcome-unknown");assert_eq!(hub.followup("b","c","id").unwrap()["state"],"not-submitted");}
  #[test]fn accepted_receipt_and_finished_result_survive_a_new_hub(){let(dir,hub)=setup();let sink=hub.begin("a","r","c",Arc::new(|_|Ok(()))).unwrap();hub.reserve("a","r","c","id",&json!({"text":"x"})).unwrap();sink(json!({"type":"steered","requestId":"id","text":"x"})).unwrap();hub.finish("a","r",&Ok(json!({"status":"completed","text":"done"}))).unwrap();let restored=Hub::new(dir.path().join("stream.sqlite"));assert_eq!(restored.followup("a","c","id").unwrap()["state"],"accepted");assert_eq!(restored.reconnect("a","r","c",1,Arc::new(|_|Ok(()))).unwrap()["result"]["text"],"done");}

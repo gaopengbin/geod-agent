@@ -5,16 +5,16 @@ import { localize } from "../../i18n";
 import { ArrowUp, Plus, Square, Loader2 } from "../../icons";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
-  type FormEvent,
-  type KeyboardEvent,
+  Fragment,
+  type ClipboardEventHandler,
   type ReactNode,
-  type TextareaHTMLAttributes,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
   useRef,
   useState,
 } from "react";
+import { NativeChatComposerToolbar, type NativeChatComposerControl } from "@/orca/native-chat/composer/controls/NativeChatComposerToolbar";
+import { NativeChatComposerPrimaryButton } from "@/orca/native-chat/composer/controls/NativeChatComposerPrimaryButton";
+import { useSlashCommands, type ComposerCommands } from "@/orca/native-chat/composer/use-slash-commands";
+import { NativeChatPromptEditor, type PromptHandle } from "@/orca/native-chat/composer/editor/NativeChatPromptEditor";
 import { Button } from "@/components/motion/button";
 import {
   MorphPopover,
@@ -40,16 +40,19 @@ export interface PromptModel {
 
 export interface PromptAction {
   value: string;
+  group?: string;
   label: ReactNode;
   description?: ReactNode;
   icon?: ReactNode;
   disabled?: boolean;
 }
 
-export interface PromptInputProps extends Omit<
-  TextareaHTMLAttributes<HTMLTextAreaElement>,
-  "value" | "defaultValue" | "onChange" | "onSubmit" | "children"
-> {
+export interface PromptInputProps {
+  commands?: ComposerCommands;
+  disabled?: boolean;
+  placeholder?: string;
+  "aria-label"?: string;
+  onPaste?: ClipboardEventHandler<HTMLDivElement>;
   value?: string;
   defaultValue?: string;
   onValueChange?: (value: string) => void;
@@ -70,10 +73,12 @@ export interface PromptInputProps extends Omit<
   maxRows?: number;
   leadingAction?: ReactNode;
   toolbarContent?: ReactNode;
+  contextAction?: ReactNode;
   className?: string;
 }
 
 export function PromptInput({
+  commands,
   value,
   defaultValue = "",
   onValueChange,
@@ -94,65 +99,27 @@ export function PromptInput({
   maxRows = 8,
   leadingAction,
   toolbarContent,
+  contextAction,
   className,
   disabled,
   placeholder = "Ask the agent to do something…",
   "aria-label": ariaLabel = "Prompt",
-  onKeyDown,
-  onCompositionStart,
-  onCompositionEnd,
-  ...textareaProps
+  onPaste,
 }: PromptInputProps) {
   const reduce = useReducedMotion() ?? false;
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const measurementRef = useRef<HTMLDivElement>(null);
-  const composing = useRef(false);
-  const initialValue = useRef(value ?? defaultValue);
+  const editorRef = useRef<PromptHandle>(null);
   const [internalValue, setInternalValue] = useState(defaultValue);
   const [internalModel, setInternalModel] = useState(
     defaultModel ?? models[0]?.value,
   );
   const [actionsOpen, setActionsOpen] = useState(false);
   const currentValue = value ?? internalValue;
-  // The browser owns the live editing buffer. React must not rewrite the native
-  // preedit/selection when streaming responses or external-store updates render.
-  useLayoutEffect(() => {
-    const textarea = textareaRef.current;
-    if (!composing.current && textarea && textarea.value !== currentValue) textarea.value = currentValue;
-  }, [currentValue]);
   const currentModelValue = model ?? internalModel;
   const currentModel = models.find(
     (option) => option.value === currentModelValue,
   );
-  const canSubmit = (Boolean(currentValue.trim())||hasAttachments) && !disabled && (!loading || allowSteer);
+  const canSubmit = (Boolean(currentValue.trim())||hasAttachments) && !disabled && !stopping && (!loading || allowSteer);
   const stopButton=loading&&(!allowSteer||!(currentValue.trim()||hasAttachments)||stopping);
-
-  const resizeTextarea = useCallback(() => {
-    const textarea = textareaRef.current;
-    const measurement = measurementRef.current;
-    // Changing the caret's layout while an IME owns it can move its candidate window.
-    if (composing.current || !textarea || !measurement || textarea.value !== currentValue) return;
-
-    const lineHeight = 24;
-    const nextHeight = Math.min(
-      Math.max(measurement.scrollHeight, minRows * lineHeight),
-      maxRows * lineHeight,
-    );
-    const height = `${nextHeight}px`;
-    if (textarea.style.height !== height) textarea.style.height = height;
-  }, [currentValue, maxRows, minRows]);
-
-  useLayoutEffect(() => {
-    resizeTextarea();
-  }, [resizeTextarea]);
-
-  useEffect(() => {
-    const textarea = textareaRef.current;
-    if (!textarea || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(resizeTextarea);
-    observer.observe(textarea);
-    return () => observer.disconnect();
-  }, [resizeTextarea]);
 
   const setValue = (next: string) => {
     if (value === undefined) setInternalValue(next);
@@ -164,204 +131,190 @@ export function PromptInput({
     onModelChange?.(next);
   };
 
-  const submit = (event?: FormEvent) => {
-    event?.preventDefault();
-    const prompt = currentValue.trim();
-    if (composing.current || stopping || (!prompt&&!hasAttachments) || disabled || (loading && !allowSteer)) return;
+  const slash = useSlashCommands({
+    commands, draft:currentValue, editor:editorRef, update:setValue, models,
+    model:currentModelValue, selectModel:setModel, disabled:disabled||stopping, loading
+  });
 
+  const submit = (draft: string | null) => {
+    if (draft === null || disabled || stopping || slash.intercept(draft) || (loading && !allowSteer)) return;
+    const prompt = draft.trim();
+    if (!prompt && !hasAttachments) return;
     onSubmit?.(prompt, currentModelValue);
     if (value === undefined) setInternalValue("");
-    textareaRef.current?.focus({ preventScroll: true });
+    editorRef.current?.focus();
   };
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    onKeyDown?.(event);
-    if (
-      event.defaultPrevented ||
-      event.key !== "Enter" ||
-      event.shiftKey ||
-      composing.current ||
-      event.nativeEvent.isComposing ||
-      event.nativeEvent.keyCode === 229
-    ) {
-      return;
-    }
-    event.preventDefault();
-    submit();
-  };
+  const left: NativeChatComposerControl[] = [];
+  const right: NativeChatComposerControl[] = [];
+  if (actions.length) left.push({ id: "attachments", content: (
+    <MorphPopover open={actionsOpen} onOpenChange={setActionsOpen}>
+      <MorphPopoverTrigger>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          disabled={disabled || stopping || (loading&&!allowSteer)}
+          aria-label={localize("添加附件或数据范围")}
+          className="size-8 rounded-full"
+        >
+          <motion.span
+            aria-hidden="true"
+            animate={{ rotate: actionsOpen ? 45 : 0 }}
+            transition={reduce ? { duration: 0 } : SPRING_SWAP}
+          >
+            <Plus className="size-4" />
+          </motion.span>
+        </Button>
+      </MorphPopoverTrigger>
+
+      <MorphPopoverContent
+        side="top"
+        align="start"
+        sideOffset={8}
+        radius={12}
+        className="composer-add-menu w-60 p-1.5"
+      >
+        {actions.map((action,index) => (
+        <Fragment key={action.value}>
+          {action.group && action.group!==actions[index-1]?.group && <div className="composer-add-label">{localize(action.group)}</div>}
+          <button
+            type="button"
+            disabled={action.disabled}
+            onClick={() => {
+              onAction?.(action.value);
+              setActionsOpen(false);
+            }}
+            className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left outline-none transition-colors hover:bg-muted focus-visible:bg-muted disabled:pointer-events-none disabled:opacity-50"
+          >
+            {action.icon ? (
+              <span className="mt-0.5 grid size-5 shrink-0 place-items-center text-muted-foreground [&_svg]:size-4">
+                {action.icon}
+              </span>
+            ) : null}
+            <span className="min-w-0">
+              <span className="block text-sm text-foreground">
+                {localize(action.label)}
+              </span>
+              {action.description ? (
+                <span className="mt-0.5 block text-sm leading-4 text-muted-foreground">
+                  {localize(action.description)}
+                </span>
+              ) : null}
+            </span>
+          </button>
+        </Fragment>
+        ))}
+      </MorphPopoverContent>
+    </MorphPopover>
+  ) });
+  if (leadingAction) left.push({ id: "leading", content: leadingAction });
+  if (toolbarContent) left.push({ id: "permissions", content: toolbarContent });
+  if (contextAction) right.push({ id: "usage", content: contextAction, priority: 0 });
+  if (models.length) right.push({ id: "model", content: (
+    <Select
+      value={currentModelValue}
+      onValueChange={setModel}
+      disabled={disabled || loading}
+      className="prompt-input-model min-w-0"
+    >
+      <SelectTrigger aria-label={typeof currentModel?.label === "string" ? currentModel.label : undefined} className="prompt-input-model-trigger h-8 w-auto max-w-52 rounded-xl border-0 bg-transparent px-2 py-0 text-sm hover:bg-muted focus-visible:ring-2">
+        <span className="flex min-w-0 items-center gap-1.5">
+          {currentModel?.icon ? (
+            <span className="grid size-4 shrink-0 place-items-center text-muted-foreground [&_svg]:size-3.5">
+              {currentModel.icon}
+            </span>
+          ) : null}
+          <span className="truncate text-muted-foreground">
+            <span className="prompt-model-full">{currentModel?.label ?? "Choose model"}</span>
+            <span className="prompt-model-short">{localize(currentModel?.shortLabel ?? currentModel?.label ?? "Choose model")}</span>
+          </span>
+        </span>
+      </SelectTrigger>
+      <SelectContent className="left-auto right-0 w-52">
+        {models.map((option) => (
+          <SelectItem
+            key={option.value}
+            value={option.value}
+            disabled={option.disabled}
+            className="py-2"
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              {option.icon ? (
+                <span className="grid size-5 shrink-0 place-items-center text-muted-foreground [&_svg]:size-4">
+                  {option.icon}
+                </span>
+              ) : null}
+              <span className="min-w-0 truncate text-sm text-foreground">
+                {localize(option.label)}
+              </span>
+            </span>
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  ) });
+  const primary = (
+    <NativeChatComposerPrimaryButton
+      type={stopButton ? "button" : "submit"}
+      focusComposer={() => editorRef.current?.focus()}
+      disabled={stopButton ? !onStop||stopping : !canSubmit}
+      aria-label={localize(stopping&&loading?'正在停止':stopButton ? "停止回复" : slash.commandMode ? "执行快捷命令" : loading ? loadingSubmitLabel : "发送消息")}
+      onClick={stopButton ? onStop : undefined}
+    >
+      {/* A spinner must unmount with the acknowledged stop. AnimatePresence
+          otherwise keeps the outgoing infinite animation alive during exit. */}
+      {stopping&&loading ? <Loader2 className="size-4 composer-stopping-icon"/> :
+      <AnimatePresence initial={false} mode="popLayout">
+        <motion.span
+          key={stopButton ? "stop" : "send"}
+          initial={reduce ? { opacity: 1 } : { opacity: 0, y: 3, scale: 0.8 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={reduce ? { opacity: 0 } : { opacity: 0, y: -3, scale: 0.8 }}
+          transition={reduce ? { duration: 0 } : SPRING_SWAP}
+          className="grid place-items-center"
+        >
+          {stopButton ? (
+            <Square className="size-3 fill-current" />
+          ) : (
+            <ArrowUp className="size-4" />
+          )}
+        </motion.span>
+      </AnimatePresence>}
+    </NativeChatComposerPrimaryButton>
+  );
 
   return (
     <form
-      onSubmit={submit}
+      ref={slash.anchor}
+      data-composer-field=""
+      onSubmit={event => { event.preventDefault(); submit(editorRef.current?.read() ?? null); }}
       className={cn(
         "relative w-full rounded-2xl border border-border/80 bg-background p-2 transition-colors focus-within:border-foreground/25",
         disabled && "opacity-60",
         className,
       )}
     >
-      <div
-        ref={measurementRef}
-        aria-hidden="true"
-        className="pointer-events-none invisible absolute inset-x-2 top-0 whitespace-pre-wrap px-2 text-sm leading-6 [overflow-wrap:break-word]"
-      >
-        {`${currentValue}\u200b`}
-      </div>
-      <textarea
-        ref={textareaRef}
-        defaultValue={initialValue.current}
+      {slash.popup}
+      <NativeChatPromptEditor
+        {...slash.editorProps}
+        ref={editorRef}
+        value={currentValue}
         disabled={disabled}
         placeholder={placeholder}
-        aria-label={ariaLabel}
-        rows={minRows}
-        {...textareaProps}
-        onCompositionStart={event => {
-          composing.current = true;
-          onCompositionStart?.(event);
-        }}
-        onCompositionEnd={event => {
-          composing.current = false;
-          setValue(event.currentTarget.value);
-          onCompositionEnd?.(event);
-        }}
-        onChange={event => {
-          if (!composing.current && !(event.nativeEvent as InputEvent).isComposing) setValue(event.target.value);
-        }}
-        onKeyDown={handleKeyDown}
-        className="scrollbar-hide block w-full resize-none overflow-y-auto bg-transparent px-2 pt-1.5 text-sm leading-6 text-foreground outline-none placeholder:text-muted-foreground/55"
+        label={ariaLabel}
+        minRows={minRows}
+        maxRows={maxRows}
+        onPaste={onPaste}
+        onChange={setValue}
+        onSubmit={submit}
       />
-
-      <div className="prompt-input-toolbar mt-1 flex min-h-8 items-center gap-1">
-        {actions.length ? (
-          <MorphPopover open={actionsOpen} onOpenChange={setActionsOpen}>
-            <MorphPopoverTrigger>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                disabled={disabled || stopping || (loading&&!allowSteer)}
-                aria-label="Add to prompt"
-                className="size-8 rounded-full"
-              >
-                <motion.span
-                  aria-hidden="true"
-                  animate={{ rotate: actionsOpen ? 45 : 0 }}
-                  transition={reduce ? { duration: 0 } : SPRING_SWAP}
-                >
-                  <Plus className="size-4" />
-                </motion.span>
-              </Button>
-            </MorphPopoverTrigger>
-
-            <MorphPopoverContent
-              side="top"
-              align="start"
-              sideOffset={8}
-              radius={12}
-              className="w-56 p-1.5"
-            >
-              {actions.map((action) => (
-                <button
-                  key={action.value}
-                  type="button"
-                  disabled={action.disabled}
-                  onClick={() => {
-                    onAction?.(action.value);
-                    setActionsOpen(false);
-                  }}
-                  className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left outline-none transition-colors hover:bg-muted focus-visible:bg-muted disabled:pointer-events-none disabled:opacity-50"
-                >
-                  {action.icon ? (
-                    <span className="mt-0.5 grid size-5 shrink-0 place-items-center text-muted-foreground [&_svg]:size-4">
-                      {action.icon}
-                    </span>
-                  ) : null}
-                  <span className="min-w-0">
-                    <span className="block text-sm text-foreground">
-                      {localize(action.label)}
-                    </span>
-                    {action.description ? (
-                      <span className="mt-0.5 block text-sm leading-4 text-muted-foreground">
-                        {localize(action.description)}
-                      </span>
-                    ) : null}
-                  </span>
-                </button>
-              ))}
-            </MorphPopoverContent>
-          </MorphPopover>
-        ) : null}
-        {leadingAction}
-        {toolbarContent}
-        {models.length ? (
-          <Select
-            value={currentModelValue}
-            onValueChange={setModel}
-            disabled={disabled || loading}
-            className="prompt-input-model min-w-0"
-          >
-            <SelectTrigger aria-label={typeof currentModel?.label === "string" ? currentModel.label : undefined} className="prompt-input-model-trigger h-8 w-auto max-w-52 rounded-xl border-0 bg-transparent px-2 py-0 text-sm hover:bg-muted focus-visible:ring-2">
-              <span className="flex min-w-0 items-center gap-1.5">
-                {currentModel?.icon ? (
-                  <span className="grid size-4 shrink-0 place-items-center text-muted-foreground [&_svg]:size-3.5">
-                    {currentModel.icon}
-                  </span>
-                ) : null}
-                <span className="truncate text-muted-foreground">
-                  <span className="prompt-model-full">{currentModel?.label ?? "Choose model"}</span>
-                  <span className="prompt-model-short">{localize(currentModel?.shortLabel ?? currentModel?.label ?? "Choose model")}</span>
-                </span>
-              </span>
-            </SelectTrigger>
-            <SelectContent className="left-auto right-0 w-52">
-              {models.map((option) => (
-                <SelectItem
-                  key={option.value}
-                  value={option.value}
-                  disabled={option.disabled}
-                  className="py-2"
-                >
-                  <span className="flex min-w-0 items-center gap-2">
-                    {option.icon ? (
-                      <span className="grid size-5 shrink-0 place-items-center text-muted-foreground [&_svg]:size-4">
-                        {option.icon}
-                      </span>
-                    ) : null}
-                    <span className="min-w-0 truncate text-sm text-foreground">
-                      {localize(option.label)}
-                    </span>
-                  </span>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        ) : null}
-
-        <Button
-          type={stopButton ? "button" : "submit"}
-          size="icon"
-          disabled={stopButton ? !onStop||stopping : !canSubmit}
-          aria-label={localize(stopping?'正在停止':stopButton ? "停止回复" : loading ? loadingSubmitLabel : "发送消息")}
-          onClick={stopButton ? onStop : undefined}
-          className="ml-auto size-8 rounded-full"
-        >
-          <AnimatePresence initial={false} mode="popLayout">
-            <motion.span
-              key={stopping?'stopping':stopButton ? "stop" : "send"}
-              initial={reduce ? { opacity: 1 } : { opacity: 0, y: 3, scale: 0.8 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={reduce ? { opacity: 0 } : { opacity: 0, y: -3, scale: 0.8 }}
-              transition={reduce ? { duration: 0 } : SPRING_SWAP}
-              className="grid place-items-center"
-            >
-              {stopping?<Loader2 className="size-4 composer-stopping-icon"/>:stopButton ? (
-                <Square className="size-3 fill-current" />
-              ) : (
-                <ArrowUp className="size-4" />
-              )}
-            </motion.span>
-          </AnimatePresence>
-        </Button>
-      </div>
+      <NativeChatComposerToolbar
+        left={left}
+        right={right}
+        primary={primary}
+        focusComposer={() => editorRef.current?.focus()}
+      />
     </form>
   );
 }

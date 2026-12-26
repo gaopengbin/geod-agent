@@ -1,0 +1,59 @@
+--- a/websocket-client/src/dialer.rs
++++ b/websocket-client/src/dialer.rs
+@@ -42,4 +42,30 @@
+     loopback_direct: bool,
+ ) -> Result<(ConnectionInner, Response), WebSocketError> {
++    // GeoD Windows bridge v1. The port-zero marker is never a network endpoint.
++    // The factory has acquired its normal permit. Keep the HTTP upgrade, bearer
++    // authentication and Responses framing, changing only the byte stream.
++    #[cfg(windows)]
++    if request.uri() == "ws://127.0.0.1:0/geod-ipc-v1/responses" {
++        let id = std::env::var("GEOD_CODEX_PIPE_ID").unwrap_or_default();
++        if id.len() != 64 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
++            return Err(WebSocketError::Io(io::Error::new(
++                io::ErrorKind::InvalidInput,
++                "GEOD_CODEX_PIPE_INVALID",
++            )));
++        }
++        let pipe = tokio::net::windows::named_pipe::ClientOptions::new()
++            .open(format!(r"\\.\pipe\geod-responses-{id}"))
++            .map_err(|error| {
++                WebSocketError::Io(io::Error::new(
++                    error.kind(),
++                    format!("GEOD_CODEX_PIPE_OPEN: {error}"),
++                ))
++            })?;
++        let stream: Box<dyn AsyncIo> = Box::new(pipe);
++        let (stream, response) =
++            client_async_tls_with_config(request, stream, Some(config), Some(Connector::Plain))
++                .await?;
++        return Ok((ConnectionInner::Right(stream), response));
++    }
+     let disable_nagle = tcp_nodelay == TcpNodelay::Enabled;
+     let proxy_url = match proxy_route {
+--- a/core/src/client.rs
++++ b/core/src/client.rs
+@@ -651,4 +651,11 @@
+         _model_info: &ModelInfo,
+     ) -> bool {
++        // GeoD Windows bridge v1 has only one authenticated local transport.
++        // A WebSocket failure must never initiate another model submission.
++        #[cfg(windows)]
++        if self.state.provider.info().base_url.as_deref() == Some("http://127.0.0.1:0/geod-ipc-v1") {
++            self.store_cached_websocket_session(WebsocketSession::default());
++            return false;
++        }
+         let websocket_enabled = self.responses_websocket_enabled();
+         let activated =
+@@ -1654,4 +1661,11 @@
+         inference_trace: &InferenceTraceContext,
+     ) -> Result<ResponseStream> {
++        // Guard the direct fallback path as well (e.g. HTTP 426 on upgrade).
++        #[cfg(windows)]
++        if self.client.state.provider.info().base_url.as_deref()
++            == Some("http://127.0.0.1:0/geod-ipc-v1")
++        {
++            return Err(CodexErr::Fatal("GEOD_CODEX_PIPE_UNAVAILABLE".into()));
++        }
+         let auth_manager = self.client.state.provider.auth_manager();
+         let mut auth_recovery = auth_manager

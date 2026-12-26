@@ -58,10 +58,49 @@ fn thread_record(account_root:&PathBuf,thread_key:&str)->Option<Value> {
         let id=record.as_str().or_else(||record["id"].as_str())?;
         if uuid::Uuid::parse_str(id).is_err(){return None;}
         let path=record["path"].as_str().and_then(|path|saved_rollout(account_root,std::path::Path::new(path),id)).or_else(||find_rollout(&home.join("sessions"),id).and_then(|path|saved_rollout(account_root,&path,id)));
-        return Some(json!({"id":id,"path":path}));
+        return Some(json!({"id":id,"path":path,"contextRevision":record["contextRevision"]}));
     }
     None
 }
+fn needs_context_import(thread: Option<&Value>, revision: Option<&str>) -> bool {
+    revision.is_some() && thread.and_then(|t| t["contextRevision"].as_str()) != revision
+}
+
+fn resolve_prompt_skills(bundle: &Value, name: Option<&str>) -> Result<Value, ServiceError> {
+    let Some(name) = name else { return Ok(bundle["selectedSkills"].clone()); };
+    let skill = bundle["enabledSkills"].as_array().and_then(|items| {
+        items.iter().find(|s| s["name"].as_str() == Some(name))
+    }).ok_or_else(||error("SKILL_NOT_ENABLED","所选技能已停用，请重新选择。"))?;
+    Ok(json!([skill]))
+}
+
+#[cfg(test)]
+mod composer_tests {
+    use super::*;
+
+    #[test]
+    fn manual_context_import_is_scoped_to_a_new_revision() {
+        let old = json!({"id":"original"});
+        let current = json!({"id":"new","contextRevision":"a"});
+        assert!(!needs_context_import(Some(&old), None));
+        assert!(needs_context_import(Some(&old), Some("a")));
+        assert!(needs_context_import(None, Some("a")));
+        assert!(!needs_context_import(Some(&current), Some("a")));
+        assert!(!needs_context_import(Some(&current), None));
+        assert!(needs_context_import(Some(&current), Some("b")));
+    }
+
+    #[test]
+    fn skill_picker_resolves_only_the_native_enabled_inventory() {
+        let item = json!({"name":"map-review","path":"owned/skills/map-review/SKILL.md"});
+        let bundle = json!({"selectedSkills":[],"enabledSkills":[item]});
+        assert_eq!(resolve_prompt_skills(&bundle, None).ok(), Some(json!([])));
+        assert_eq!(resolve_prompt_skills(&bundle, Some("map-review")).ok(), Some(json!([item])));
+        assert!(resolve_prompt_skills(&bundle,Some("../other")).is_err());
+        assert!(resolve_prompt_skills(&bundle,Some("disabled")).is_err());
+    }
+}
+
 fn fork_sqlite_snapshot(source:&std::path::Path,target:&std::path::Path)->Result<(),ServiceError>{
     if !source.is_dir(){return Ok(());}
     fs::create_dir_all(target).map_err(|_|error("CODEX_STORAGE_ERROR","无法创建会话分支记录目录"))?;
@@ -227,14 +266,19 @@ pub async fn codex_turn(
     app: AppHandle,
     runtime: State<'_, CodexState>, run_id: String, conversation_id: String, input: String,
     history: Value, events: Channel<Value>, images: Option<Vec<String>>, document_ids: Option<Vec<String>>,
+    context_revision: Option<String>, skill_name: Option<String>,
 ) -> Result<Value, ServiceError> {
     let owner=services::current_user_id(&app.state::<services::ServiceState>())?;
+    if context_revision.as_deref().is_some_and(|id|uuid::Uuid::parse_str(id).is_err() || history.as_array().is_none_or(Vec::is_empty)) {
+        return Err(error("CODEX_INPUT_INVALID","本地压缩的上下文无效，请重新打开会话。"));
+    }
     let prior_images:Vec<String>=history.as_array().into_iter().flatten().filter(|message|message["role"]=="user").flat_map(|message|message["images"].as_array().into_iter().flatten().filter_map(|image|image["id"].as_str().map(str::to_owned))).take(2000).collect();
     crate::image_inputs::publish(&app,&owner,&conversation_id,&prior_images).map_err(|e|error(e.code,e.message))?;
     crate::image_inputs::publish(&app,&owner,&conversation_id,images.as_deref().unwrap_or_default()).map_err(|e|error(e.code,e.message))?;
     crate::attachment_inputs::publish(&app,&owner,&conversation_id,&document_ids.unwrap_or_default()).map_err(|e|error(e.code,e.message))?;
     let sink=runtime.streams.begin(&owner,&run_id,&conversation_id,Arc::new(move|value|events.send(value).map_err(|_|error("CODEX_VIEW_CLOSED","消息连接已断开"))))?;
-    let result=run_turn(app, runtime.inner(), run_id.clone(), conversation_id, input, history,sink, images, false, None, None).await;
+    let result=run_operation(app, runtime.inner(), run_id.clone(), conversation_id, input, history,sink, images, false, None, "start",
+        json!({"contextRevision":context_revision,"skillName":skill_name}),None).await;
     runtime.streams.finish(&owner,&run_id,&result)?;result
 }
 
@@ -331,15 +375,19 @@ async fn run_operation(
         let settings = read_workspace(&app, &state, &services, &conversation_id).map_err(|e| error(e.code, e.message))?;
         let workspace = settings.directory;
         let model_route=model_route.map(Ok).unwrap_or_else(||crate::ai_channels::selected(&app,&owner,&conversation_id))?;
+        let model_route=crate::ai_channels::prepare_saved_route(&app,&owner,&conversation_id,model_route)?;
         if model_route.owner_id!=owner{return Err(error("AI_CHANNEL_OWNER","任务渠道不属于当前账号"));}
         let _model_route_guard=crate::ai_channels::bind(&app,&run_id,&conversation_id,&model_route)?;
-        let mut capabilities = if model_route.is_personal()||model_route.is_sponsored(){model_route.capabilities()}else{services::codex_capabilities(&services)?};
+        let mut capabilities = if model_route.is_personal()||model_route.is_sponsored(){model_route.capabilities()}else{services::prepare_turn_capabilities(&services)?};
         validate_image_capability(&capabilities,!images.is_empty())?;
         let context_preferences=crate::context_settings::load(&app.state::<crate::ai_channels::AiChannels>(),&owner)?;
         capabilities=crate::context_settings::apply(capabilities,&context_preferences)?;
         capabilities["isolatedWorker"]=json!(isolated);
         capabilities["runtimePolicyNative"]=json!(true);
         let extensions = if isolated{json!({"skillDirectories":[],"selectedSkills":[],"mcpServers":[]})}else{app.state::<crate::extensions::ExtensionState>().codex_bundle_owned(&root.join(format!("account-{:x}", Sha256::digest(owner.as_bytes()))),&owner).map_err(|e| error(e.code, e.message))?};
+        // Resolve against this account's enabled, freshly exported files only.
+        // No filesystem path is supplied by the prompt or the webview.
+        let selected_skills = resolve_prompt_skills(&extensions,operation["skillName"].as_str())?;
         let memory = if isolated{json!({"entries":[],"omitted":0})}else{crate::agent_memory::prompt(&app, &conversation_id).map_err(|e|error(e.code,e.message))?};
         if services::current_user_id(&services)?!=owner{return Err(error("ACCOUNT_CHANGED","账号已切换，请在当前账号重新发送请求"));}
         // An isolated runtime already lives under its owner's unique task root.
@@ -353,7 +401,10 @@ async fn run_operation(
         let sqlite_home=if isolated{home.clone()}else{root.join("db").join(&format!("{:x}",Sha256::digest(host_key.as_bytes()))[..32])};
         let resume=thread_record(&account_root,&thread_key);
         let mut source_thread=operation["sourceConversationId"].as_str().and_then(|key|thread_record(&account_root,key));
-        let has_thread=resume.is_some()||fs::read(home.join("geod-threads.json")).ok().and_then(|bytes|serde_json::from_slice::<Value>(&bytes).ok()).is_some_and(|index|index.get(&thread_key).is_some());
+        // One revision consumes the local summary once. Subsequent turns resume
+        // that same Codex thread, even across process restarts.
+        let reseed = needs_context_import(resume.as_ref(),operation["contextRevision"].as_str());
+        let has_thread=!reseed && (resume.is_some()||fs::read(home.join("geod-threads.json")).ok().and_then(|bytes|serde_json::from_slice::<Value>(&bytes).ok()).is_some_and(|index|index.get(&thread_key).is_some()));
         let mut history_images=Vec::new();
         if !has_thread {
             let ids:Vec<String>=history.as_array().into_iter().flatten().rev().flat_map(|message|message["images"].as_array().into_iter().flatten().filter_map(|image|image["id"].as_str().map(str::to_owned))).take(8).collect();
@@ -376,6 +427,7 @@ async fn run_operation(
         if operation_type=="start"{crate::execution_receipts::begin(&receipts,&owner,&run_id,&conversation_id,&workspace).map_err(|e|error(e.code,e.message))?;}
         let host = home.join("codex-host.mjs");
         let tools = home.join("codex-tools.json");
+        let socket_source = include_str!(concat!(env!("OUT_DIR"), "/codex-socket.mjs"));
         let mut host_source = include_str!("../codex-host.mjs").to_owned();
         if cfg!(debug_assertions) {
             if let Ok(source) = fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("codex-host.mjs")) { host_source = source; }
@@ -406,10 +458,11 @@ async fn run_operation(
         // MCP reload. Replace the idle owned process when reviewed automation
         // changes; resume the durable thread under the newly exported hooks.
         let tool_source=if isolated{include_str!("../worker-tools.json")}else{include_str!("../codex-tools.json")};
-        let source_hash = format!("{:x}", Sha256::digest(format!("{host_source}\n{control_source}\n{hook_source}\n{bulk_source}\n{rtk_source}\n{policy_source}\n{policy_geod_source}\n{policy_hook_source}\n{input_context_source}\n{workflow_source}\n{feedback_source}\n{tool_source}\n{capabilities}\n{}",extensions["pluginHooks"]).as_bytes()));
+        let source_hash = format!("{:x}", Sha256::digest(format!("{host_source}\n{socket_source}\n{control_source}\n{hook_source}\n{bulk_source}\n{rtk_source}\n{policy_source}\n{policy_geod_source}\n{policy_hook_source}\n{input_context_source}\n{workflow_source}\n{feedback_source}\n{tool_source}\n{capabilities}\n{}",extensions["pluginHooks"]).as_bytes()));
         for (name,source) in [("runtime-policy.mjs",policy_source),("runtime-policy-geod.mjs",policy_geod_source),("runtime-policy-hook.mjs",policy_hook_source)]{
             fs::write(home.join(name),source).map_err(|_|error("CODEX_STORAGE_ERROR","无法准备执行策略运行环境"))?;
         }
+        fs::write(home.join("codex-socket.mjs"),socket_source).map_err(|_|error("CODEX_STORAGE_ERROR","无法准备本机对话连接"))?;
         fs::write(home.join("rtk-output.mjs"),rtk_source).map_err(|_|error("CODEX_STORAGE_ERROR","无法准备命令输出精简环境"))?;
         fs::write(home.join("codex-bulk-data.mjs"),bulk_source).map_err(|_|error("CODEX_STORAGE_ERROR","无法准备本机几何数据传递环境"))?;
         fs::write(home.join("plugin-hook-runner.mjs"),hook_source).map_err(|_|error("CODEX_STORAGE_ERROR","无法准备插件自动化运行环境"))?;
@@ -438,7 +491,7 @@ async fn run_operation(
             runs.insert(run_id.clone(), ActiveRun { owner:owner.clone(), conversation:conversation_id.clone(),host_key:host_key.clone(), input: Arc::clone(&stdin), cancelled:cancelled.clone(),safety:safety.clone() });
         }
         *route.lock().unwrap() = Some(sender);
-        let start = json!({"type":operation_type,"runId":run_id,"options":{"codex":executable,"home":home,"sqliteHome":sqlite_home,"toolsFile":tools,"capabilities":capabilities},"params":{"conversationId":conversation_id,"threadKey":thread_key,"workspace":workspace,"permission":settings.permission,"outputCrs":settings.output_crs,"rtkOutput":if isolated{None}else{crate::rtk_runtime::descriptor(&owner)},"input":input,"history":history,"images":images,"historyImages":history_images,"skillDirectories":extensions["skillDirectories"],"selectedSkills":extensions["selectedSkills"],"mcpServers":extensions["mcpServers"],"pluginHooks":extensions["pluginHooks"],"memory":memory,"background":background,"sourceConversationId":operation["sourceConversationId"],"resumeThread":resume,"sourceThread":source_thread}});
+        let start = json!({"type":operation_type,"runId":run_id,"options":{"codex":executable,"home":home,"sqliteHome":sqlite_home,"toolsFile":tools,"capabilities":capabilities},"params":{"conversationId":conversation_id,"threadKey":thread_key,"workspace":workspace,"permission":settings.permission,"outputCrs":settings.output_crs,"rtkOutput":if isolated{None}else{crate::rtk_runtime::descriptor(&owner)},"input":input,"history":history,"images":images,"historyImages":history_images,"skillDirectories":extensions["skillDirectories"],"selectedSkills":selected_skills,"contextRevision":operation["contextRevision"],"importLocalContext":reseed,"mcpServers":extensions["mcpServers"],"pluginHooks":extensions["pluginHooks"],"memory":memory,"background":background,"sourceConversationId":operation["sourceConversationId"],"resumeThread":resume,"sourceThread":source_thread}});
         if write_command(&stdin, &start).is_err() { active.lock().unwrap().remove(&run_id); *route.lock().unwrap() = None; return Err(error("CODEX_PROCESS_ERROR", "无法启动 Codex 对话")); }
         let mut result = Err(error("CODEX_PROCESS_ERROR", "Codex 对话进程提前结束，请重新发送消息"));
         let last_model_error=Arc::new(Mutex::new(None::<ServiceError>));
@@ -471,7 +524,15 @@ async fn run_operation(
             }};
             if value.get("runId").is_some_and(|id| id != &run_id) { continue; }
             if value["type"] == "done" { result = Ok(value["result"].clone()); break; }
-            if value["type"] == "failed" { result = Err(error("CODEX_TURN_FAILED", value["error"].as_str().unwrap_or("Codex 对话失败"))); break; }
+            if value["type"] == "failed" {
+                let code = if value["code"] == "CODEX_BRIDGE_UNAVAILABLE" {
+                    "CODEX_BRIDGE_UNAVAILABLE"
+                } else {
+                    "CODEX_TURN_FAILED"
+                };
+                result = Err(error(code, value["error"].as_str().unwrap_or("Codex 对话失败")));
+                break;
+            }
             if value["type"]=="pluginHookMcpCancel"||value["type"]=="backgroundWaitCancel" {
                 if let Some(flag)=value["requestId"].as_str().and_then(|id|hook_calls.lock().unwrap().get(id).cloned()){flag.store(true,Ordering::Release);}
                 continue;
@@ -601,7 +662,11 @@ async fn run_operation(
                         if selected_route.is_personal(){if let Ok(Some(failed))=crate::ai_channels::generation_get(&model_app,&receipt_owner,value["generationId"].as_str().unwrap_or("")){let _=crate::execution_receipts::generation(&receipt_path,&receipt_owner,&receipt_run,&failed);let _=channel(json!({"type":"generationResult","generation":failed}));}}
                         json!({"type":"response","requestId":request_id,"error":cause.message,"errorCode":cause.code})
                     } };
-                    let _ = write_command(&model_input, &reply);
+                    // The owning turn may have ended while the gateway was
+                    // settling. Save its receipt above, never feed a closed bridge.
+                    if !model_cancel.load(Ordering::Acquire) {
+                        let _ = write_command(&model_input, &reply);
+                    }
                 });
                 continue;
             }

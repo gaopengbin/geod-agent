@@ -1,0 +1,27 @@
+/* Orca drop targets, MIT. See ../LICENSE. */
+.tab-drop-overlay {
+  position: absolute;
+  z-index: 9999;
+  background: rgba(59, 130, 246, 0.2);
+  border: 2px solid rgba(59, 130, 246, 0.5);
+  border-radius: var(--radius-md);
+  pointer-events: none;
+}
+
+.pane-drop-overlay[data-pane-drop-overlay-kind='insertion'] {
+  background: var(--chart-2);
+  border: 0;
+  border-radius: 0;
+}
+
+[data-tab-id][data-pane-drop-tab] {
+  outline: 2px solid var(--chart-2);
+  outline-offset: -2px;
+  border-radius: var(--radius-md);
+}
+
+.tab-drop-overlay__label {
+  font-size: 11px;
+  color: var(--primary-foreground);
+  background: color-mix(in srgb, var(--chart-2) 20%, transparent);
+}

@@ -1,5 +1,5 @@
 /** Native IPC rejects with JSON objects, while other APIs may wrap or stringify them. */
-function errorDetails(cause: unknown, seen = new Set<object>(), depth = 0): { code?: string; message?: string } {
+export function errorDetails(cause: unknown, seen = new Set<object>(), depth = 0): { code?: string; message?: string } {
   if (depth > 6) return {};
   if (typeof cause === "string") {
     const message = cause.trim();

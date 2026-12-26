@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
     fs,
-    io::{BufRead, BufReader, Read, Write},
+    io::{Read, Write},
     net::TcpListener,
     path::PathBuf,
     sync::{Arc, Mutex},
@@ -18,6 +18,7 @@ use tauri_plugin_opener::OpenerExt;
 use uuid::Uuid;
 pub mod credit_history;
 mod account_profile;
+mod gateway_stream;
 
 #[tauri::command]
 pub async fn account_profile(state: State<'_, ServiceState>, account_id: String) -> Result<Value, ServiceError> {
@@ -25,7 +26,7 @@ pub async fn account_profile(state: State<'_, ServiceState>, account_id: String)
     serde_json::to_value(profile).map_err(|_| error("PROFILE_RESPONSE", "账号资料响应无效"))
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ServiceError {
     pub(crate) code: &'static str,
@@ -856,6 +857,10 @@ mod tests {
             })
             .to_string();
             write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}", response.len()).unwrap();
+            // This origin also owns a Windows Vault credential. Retain the
+            // listener until cleanup so another parallel fixture cannot reuse
+            // its port and write a different credential under the same origin.
+            listener
         });
         let config = ServiceConfig {
             identity_origin: origin.clone(),
@@ -872,7 +877,7 @@ mod tests {
             })
         });
         for worker in workers { assert_eq!(worker.join().unwrap().unwrap(), new_access); }
-        server.join().unwrap();
+        let _origin_lease = server.join().unwrap();
         let persisted = read_tokens(&origin).unwrap().unwrap();
         assert_eq!(persisted.refresh_token, "s".repeat(43));
         let restarted_state = ServiceState::new(config_path);
@@ -1121,7 +1126,14 @@ fn gateway_call(
         && config.identity_origin=="https://geod.laogao.xyz"
         && Url::parse(&config.gateway_origin).ok().is_some_and(|url|matches!(url.host_str(),Some("127.0.0.1"|"localhost"|"[::1]")));
     let origin=if messages_origin {"https://geod.laogao.xyz"} else {&config.gateway_origin};
-    let client = client(origin)?;
+    // Read-only discovery and receipt lookups use the same route-specific
+    // connections as generation. Never pool account/payment requests here.
+    if body.is_none() && path == "/api/agent/capabilities" {
+        return gateway_stream::capabilities(origin, &token);
+    }
+    let model_read = body.is_none() && (path == "/api/agent/usage"
+        || path.starts_with("/api/agent/generations/"));
+    let client = if model_read { gateway_stream::client_for(origin)?.0 } else { client(origin)? };
     let request = if let Some(body) = body {
         client
             .post(format!("{origin}{path}"))
@@ -1132,7 +1144,8 @@ fn gateway_call(
     let response = request
         .bearer_auth(token)
         .send()
-        .map_err(|_| error("GATEWAY_UNAVAILABLE", "GeoD Agent 模型服务暂时不可达"))?;
+        .map_err(|cause| if model_read { gateway_stream::request_error(cause) }
+                 else { error("GATEWAY_UNAVAILABLE", "GeoD Agent 模型服务暂时不可达") })?;
     gateway_json_response(response,path)
 }
 fn gateway_json_response(response:reqwest::blocking::Response,path:&str)->Result<Value,ServiceError>{
@@ -1165,6 +1178,9 @@ fn gateway_stream_call(
 pub(crate) fn codex_capabilities(state: &ServiceState) -> Result<Value, ServiceError> {
     gateway_call(state, "/api/agent/capabilities", None)
 }
+pub(crate) fn prepare_turn_capabilities(state: &ServiceState) -> Result<Value, ServiceError> {
+    codex_capabilities(state).map_err(gateway_stream::preflight_error)
+}
 pub(crate) fn generation_snapshot(state:&ServiceState,generation_id:&str)->Result<Value,ServiceError>{
     gateway_call(state,&format!("/api/agent/generations/{generation_id}"),None)
 }
@@ -1182,56 +1198,15 @@ pub(crate) fn codex_generate(state: &ServiceState, generation_id: &str, conversa
 }
 pub(crate) fn codex_generate_sponsored(state:&ServiceState,generation_id:&str,conversation_id:&str,request:Value,sponsor:Option<Value>,on_event:impl FnMut(&str,&Value))->Result<Value,ServiceError>{let mut body=json!({"generationId":generation_id,"conversationId":conversation_id,"request":request});if let Some(sponsor)=sponsor{body["sponsor"]=sponsor;}gateway_stream_body(state,"/api/agent/codex/generations/stream",body,on_event)}
 
-fn gateway_stream_body(state: &ServiceState, path: &str, body: Value, mut on_event: impl FnMut(&str, &Value)) -> Result<Value, ServiceError> {
+fn gateway_stream_body(state: &ServiceState, path: &str, body: Value, on_event: impl FnMut(&str, &Value)) -> Result<Value, ServiceError> {
     let config = load_config(&state.config_path)?;
     let token = get_access_token(state, &config)?;
-    let response = client(&config.gateway_origin)?
-        .post(format!("{}{path}", config.gateway_origin))
-        .timeout(Duration::from_secs(180))
-        .bearer_auth(token)
-        .json(&body)
-        .send()
-        .map_err(|_| error("GATEWAY_UNAVAILABLE", "GeoD Agent 模型服务暂时不可达"))?;
-    let status = response.status();
-    let streaming = response.headers().get(reqwest::header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value.starts_with("text/event-stream"));
-    if !streaming {
-        if status == reqwest::StatusCode::NOT_FOUND && path == "/api/agent/generations/stream" {
-            return gateway_call(state, "/api/agent/generations", Some(body));
-        }
-        let value: Value = response.json().map_err(|_| error("GATEWAY_RESPONSE", "模型服务响应无效"))?;
-        if !status.is_success() {
-            return Err(gateway_response_error(status, path, &value));
-        }
-        return Ok(value);
+    match gateway_stream::generate(&config.gateway_origin, path, &token, &body, on_event) {
+        // Keep the pre-Codex 404 compatibility path only. Interrupted
+        // connections and all Codex requests never enter this branch.
+        Err(e) if e.code == "GATEWAY_LEGACY_ONLY" => gateway_call(state, "/api/agent/generations", Some(body)),
+        other => other,
     }
-    if !status.is_success() { return Err(error("GATEWAY_ERROR", "模型流式请求失败")); }
-    let mut reader = BufReader::new(response);
-    let mut line = String::new();
-    let mut event = String::new();
-    let mut data = String::new();
-    let mut result = None;
-    loop {
-        line.clear();
-        let count = reader.read_line(&mut line).map_err(|_| error("GATEWAY_RESPONSE", "模型流式响应中断，可检查请求状态"))?;
-        if count == 0 { break; }
-        if line == "\n" || line == "\r\n" {
-            if !event.is_empty() && !data.is_empty() {
-                let value: Value = serde_json::from_str(data.trim_end()).map_err(|_| error("GATEWAY_RESPONSE", "模型流式事件无效"))?;
-                if event == "generation" { result = Some(value.clone()); }
-                if event == "error" { return Err(error("GATEWAY_ERROR", value["error"].as_str().unwrap_or("模型流式请求失败，可检查请求状态"))); }
-                on_event(&event, &value);
-            }
-            event.clear(); data.clear();
-        } else if let Some(value) = line.strip_prefix("event: ") {
-            event = value.trim().to_string();
-        } else if let Some(value) = line.strip_prefix("data: ") {
-            if data.len() + value.len() > 4_000_000 { return Err(error("GATEWAY_RESPONSE", "模型流式事件过大")); }
-            data.push_str(value);
-        }
-    }
-    result.ok_or_else(|| error("GATEWAY_RESPONSE", "模型流式响应未完成，可检查请求状态"))
 }
 
 #[cfg(test)]

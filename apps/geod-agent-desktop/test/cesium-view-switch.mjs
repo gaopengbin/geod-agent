@@ -83,7 +83,7 @@ try {
     for (const [input, mode] of [['切换到二维', '2d'], ['切回三维', '3d']]) {
       const counts = await page.evaluate(() => ({ results: window.__viewModelAudit.results.length, calls: window.__viewModelAudit.calls.length }));
       await page.getByRole('textbox', { name: '发送给 GeoD Agent', exact: true }).fill(input);
-      await page.evaluate(() => document.querySelector('textarea').closest('form').requestSubmit());
+      await page.evaluate(() => document.querySelector('[data-native-chat-prompt-editor]').closest('form').requestSubmit());
       let audit;
       for (let attempt = 0; attempt < 90; attempt++) {
         audit = await page.evaluate(counts => { const a = window.__viewModelAudit; return { results: a.results.slice(counts.results), calls: a.calls.slice(counts.calls) }; }, counts);

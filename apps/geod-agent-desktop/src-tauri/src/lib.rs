@@ -25,11 +25,13 @@ mod schedules;
 mod codex_runtime;
 mod codex_stream;
 mod ai_channels;
+mod channel_retirement;
 mod sponsored_channels;
 mod raster_protocol;
 mod data_inputs;
 mod postgis_mcp;
 mod data_jobs;
+mod vector_sources;
 mod data_schedules;
 mod data_credentials;
 mod imagery_recovery;
@@ -43,6 +45,7 @@ mod data_asset_protocol;
 mod background_runtime;
 mod online_inputs;
 mod online_exports;
+mod geofabrik;
 mod wfs_inputs;
 mod connection_registry;
 mod database_query;
@@ -58,6 +61,8 @@ mod conversation_files;
 mod desktop_settings;
 mod runtime_components;
 mod desktop_backups;
+#[cfg(windows)]
+mod desktop_icons;
 mod desktop_tray;
 mod startup_window;
 mod task_state_context;
@@ -65,6 +70,7 @@ mod context_settings;
 mod execution_safety;
 mod background_wait;
 mod workflow_verify;
+mod workspace_discovery;
 
 use base64::Engine;
 use chrono::Utc;
@@ -336,34 +342,13 @@ fn is_boundary_file(path: &Path) -> bool {
     matches!(path.extension().and_then(|value| value.to_str()).map(str::to_ascii_lowercase).as_deref(), Some("geojson" | "json"))
 }
 
-fn list_workspace_gis_files(root: &Path) -> Result<Vec<String>, AppError> {
-    let mut pending = vec![(root.to_path_buf(), 0usize)];
-    let mut names = Vec::new();
-    while let Some((folder, depth)) = pending.pop() {
-        let entries = match fs::read_dir(&folder) {
-            Ok(entries) => entries,
-            Err(_) if depth > 0 => continue,
-            Err(cause) => return Err(workspace_error("WORKSPACE_READ_FAILED", cause.to_string())),
-        };
-        for entry in entries {
-            let entry = entry.map_err(|cause| workspace_error("WORKSPACE_READ_FAILED", cause.to_string()))?;
-            let kind = entry.file_type().map_err(|cause| workspace_error("WORKSPACE_READ_FAILED", cause.to_string()))?;
-            if kind.is_symlink() { continue; }
-            if kind.is_dir() && depth < 2 { pending.push((entry.path(), depth + 1)); }
-            if !kind.is_file() { continue; }
-            let supported = matches!(entry.path().extension().and_then(|value| value.to_str()).map(str::to_ascii_lowercase).as_deref(),
-                Some("geojson" | "json" | "gpkg" | "shp" | "kml" | "gml" | "fgb" | "tif" | "tiff" | "vrt" | "img" | "jp2" | "png" | "jpg" | "jpeg" | "nc" | "h5" | "hdf"));
-            if !supported { continue; }
-            if let Ok(relative) = entry.path().strip_prefix(root) {
-                let name = relative.to_string_lossy().into_owned();
-                if name.len() > 240 { continue; }
-                names.push(name);
-                if names.len() >= 100 { names.sort(); return Ok(names); }
-            }
-        }
-    }
-    names.sort();
-    Ok(names)
+fn discover_workspace_files(
+    app: &AppHandle, state: &AppState, services: &services::ServiceState, conversation: &str,
+    kind: workspace_discovery::Files,
+) -> Result<Vec<String>, AppError> {
+    let workspace = read_workspace(app, state, services, conversation)?;
+    let owner = services::current_user_id(services).map_err(|e| workspace_error(e.code, e.message))?;
+    workspace_discovery::discover(&state.db_path, Path::new(&workspace.directory), &owner, conversation, kind)
 }
 
 #[tauri::command]
@@ -373,10 +358,7 @@ fn workspace_gis_files_list(
     services: State<'_, services::ServiceState>,
     conversation_id: String,
 ) -> Result<Vec<String>, AppError> {
-    let workspace = read_workspace(&app, &state, &services, &conversation_id)?;
-    let root = fs::canonicalize(workspace.directory)
-        .map_err(|_| workspace_error("WORKSPACE_INVALID", "当前对话工作区不可用"))?;
-    list_workspace_gis_files(&root)
+    discover_workspace_files(&app, &state, &services, &conversation_id, workspace_discovery::Files::Gis)
 }
 
 #[tauri::command]
@@ -386,33 +368,7 @@ fn workspace_boundaries_list(
     services: State<'_, services::ServiceState>,
     conversation_id: String,
 ) -> Result<Vec<String>, AppError> {
-    let workspace = read_workspace(&app, &state, &services, &conversation_id)?;
-    let root = PathBuf::from(workspace.directory);
-    let mut pending = vec![(root.clone(), 0usize)];
-    let mut names = Vec::new();
-    while let Some((folder, depth)) = pending.pop() {
-        let entries = match fs::read_dir(&folder) {
-            Ok(entries) => entries,
-            Err(_) if depth > 0 => continue,
-            Err(cause) => return Err(workspace_error("WORKSPACE_READ_FAILED", cause.to_string())),
-        };
-        for entry in entries {
-            let entry = entry.map_err(|cause| workspace_error("WORKSPACE_READ_FAILED", cause.to_string()))?;
-            let kind = entry.file_type().map_err(|cause| workspace_error("WORKSPACE_READ_FAILED", cause.to_string()))?;
-            if kind.is_symlink() { continue; }
-            if kind.is_dir() && depth < 2 { pending.push((entry.path(), depth + 1)); }
-            if kind.is_file() && is_boundary_file(&entry.path()) && entry.metadata().map(|metadata| metadata.len() <= MAX_GEOJSON_BYTES as u64).unwrap_or(false) {
-                if let Ok(relative) = entry.path().strip_prefix(&root) {
-                    let name = relative.to_string_lossy().into_owned();
-                    if name.len() > 240 { continue; }
-                    names.push(name);
-                    if names.len() >= 100 { names.sort(); return Ok(names); }
-                }
-            }
-        }
-    }
-    names.sort();
-    Ok(names)
+    discover_workspace_files(&app, &state, &services, &conversation_id, workspace_discovery::Files::Boundaries)
 }
 
 #[tauri::command]
@@ -1452,7 +1408,7 @@ pub fn run() {
         background_runtime::background_stop,
         background_runtime::background_start,
     ];
-    let mut builder = tauri::Builder::default();
+    let mut builder = startup_window::install(tauri::Builder::default(), &mut context, !daemon);
     builder=builder.plugin(tauri_plugin_autostart::Builder::new().app_name(if cfg!(debug_assertions){"GeoD Agent (development)"}else{"GeoD Agent"}).arg("--background-runtime").build());
     context.config_mut().plugins.0.insert("updater".into(),serde_json::json!({"pubkey":"","requireSignedVersion":true,"dangerousInsecureTransportProtocol":cfg!(debug_assertions)}));
     builder=builder.plugin(tauri_plugin_updater::Builder::new().build());
@@ -1465,9 +1421,9 @@ pub fn run() {
     }
     builder
         .manage(desktop_tray::DesktopTray::default())
-        .manage(startup_window::StartupWindow::default())
         .on_page_load(|webview,payload| {
-            if webview.label()=="main"&&matches!(payload.event(),tauri::webview::PageLoadEvent::Finished){
+            if webview.label()=="main" && !startup_window::native(webview.app_handle())
+                && matches!(payload.event(),tauri::webview::PageLoadEvent::Finished) {
                 if let Some(window)=webview.app_handle().get_webview_window("main"){let _=startup_window::show_first(&window);}
             }
         })
@@ -1495,6 +1451,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(move |app| {
+            if !daemon { startup_window::guard(app.handle()); }
             runtime_components::initialize(app.handle());
             python_runtime::initialize(app.handle());
             let data_dir = app.path().app_data_dir()?;
@@ -1542,10 +1499,15 @@ pub fn run() {
             } else {
                 if let Err(error)=desktop_settings::refresh_startup(app.handle()) {eprintln!("GeoD startup path update failed: {}",error["code"]);}
                 let client = background_runtime::BackgroundClient::new(data_dir.clone());
-                // Keep the desktop available to inspect/recover an unavailable
-                // companion. Commands report the precise background error.
-                if let Err(error) = client.ensure() { eprintln!("GeoD background unavailable: {}", error["code"]); }
-                app.manage(client);
+                // Process fingerprinting, authentication and the readiness wait
+                // must not hold the WebView event loop. Commands share the same
+                // start gate and error state, including concurrent first use.
+                app.manage(client.clone());
+                tauri::async_runtime::spawn_blocking(move || {
+                    if let Err(error) = client.ensure() {
+                        eprintln!("GeoD background unavailable: {}", error["code"]);
+                    }
+                });
                 if let Err(error) = desktop_tray::install(app.handle()) {
                     eprintln!("GeoD tray unavailable; retaining ordinary window controls: {error}");
                 }
@@ -1580,6 +1542,7 @@ pub fn run() {
             ai_channels::ai_channel_models,
             ai_channels::ai_channel_probe,
             ai_channels::ai_model_select,
+            ai_channels::ai_model_notice_ack,
             ai_channels::ai_model_selection,
             context_settings::context_settings_get,
             context_settings::context_settings_set,
@@ -1619,6 +1582,15 @@ pub fn run() {
             data_schedules::data_schedules_runs,
             data_schedules::data_schedules_cancel_run,
             data_jobs::data_download_plan,
+            data_jobs::data_download_approval_status,
+            vector_sources::vector_sources_list,
+            vector_sources::vector_source_resolve,
+            vector_sources::vector_source_open,
+            vector_sources::vector_source_plan,
+            online_exports::vector_local_inspect,
+            geofabrik::data_regions_list,
+            geofabrik::data_region_resolve,
+            geofabrik::data_region_match,
             agent_tasks::agent_tasks_spawn,
             agent_tasks::agent_tasks_list,
             agent_tasks::agent_tasks_get,
@@ -1835,7 +1807,9 @@ mod workspace_tests {
         fs::write(root.join("data").join("sample.geojson"), b"{}").unwrap();
         fs::write(root.join("image.TIF"), b"tiff").unwrap();
         fs::write(root.join("notes.txt"), b"private").unwrap();
-        let files = list_workspace_gis_files(&root).unwrap();
+        let db = root.join("tasks.sqlite");
+        rusqlite::Connection::open(&db).unwrap();
+        let files = workspace_discovery::discover(&db, &root, "user", "thread", workspace_discovery::Files::Gis).unwrap();
         assert_eq!(files.len(), 2);
         assert!(files.iter().any(|name| name.ends_with("sample.geojson") && !Path::new(name).is_absolute()));
         assert!(files.iter().any(|name| name == "image.TIF"));

@@ -4,6 +4,14 @@ import {aggregateTurnTokenUsage,loadTurnTokenUsage,recordGenerationTokenUsage,tu
 import {accountChatStore,persistCompletedChat,CHAT_LIST_KEY,restorePendingChats} from '../src/pending-generations.ts';
 
 const receipt=(id,input,output,extra={})=>({generationId:id,state:'settled',inputTokens:input,outputTokens:output,...extra});
+for(const code of ['GATEWAY_PREFLIGHT_FAILED','CODEX_BRIDGE_UNAVAILABLE'])test(code+' omits only an absent receipt while preserving prior usage',()=>{
+ const early={id:'end',role:'tool',turnId:'new',turnOutcome:{code}};
+ assert.deepEqual(turnUsageSources([early]).end,{runIds:[],receipts:[]});
+ const source=turnUsageSources([{id:'t',role:'tool',turnId:'prev'},early]).end;
+ assert.deepEqual(source.runIds,['prev']);
+ assert.deepEqual(turnUsageSources([{...early,turnOutcome:{code:'GATEWAY_STREAM_EOF'}}]).end.runIds,['new']);
+ assert.equal(turnUsageSources([{...early,turnOutcome:{...early.turnOutcome,generationId:'paid'}}]).end.receipts[0].generationId,'paid');
+});
 test('incomplete is terminal; measured usage remains counted and absent usage stays unknown',()=>{
  const source={runIds:['r'],receipts:[]};
  const result=aggregateTurnTokenUsage(source,[receipt('cutoff',100,4096,{state:'incomplete',cachedInputTokens:80,reasoningTokens:4000})]);

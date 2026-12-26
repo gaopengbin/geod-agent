@@ -11,22 +11,22 @@ const key = 'geod-cesium-mcp-enabled-1';
 export function cesiumEnabled() { return localStorage.getItem(key) !== 'false'; }
 export function setCesiumEnabled(enabled: boolean) { localStorage.setItem(key, String(enabled)); }
 type Execute = (name: string, args: Record<string, unknown>) => Promise<unknown>;
-let scene: { conversationId: string; execute: Execute } | null = null;
-let view: { conversationId: string; execute: Execute } | null = null;
+const scenes = new Map<string, { conversationId: string; execute: Execute }>();
+const views = new Map<string, { conversationId: string; execute: Execute }>();
 const hostTools = new Set(['getViewMode', 'setViewMode', 'closeScene']);
 
 /** The workspace owns view switching; it stays callable when Cesium is hidden. */
 export function attachCesiumView(conversationId: string, execute: Execute) {
   const owned = { conversationId, execute };
-  view = owned;
-  return () => { if (view === owned) view = null; };
+  views.set(conversationId, owned);
+  return () => { if (views.get(conversationId) === owned) views.delete(conversationId); };
 }
 
 /** Viewer ownership stays with React; the bridge is restricted to that conversation. */
 export function attachCesium(conversationId: string, execute: Execute) {
   const owned = { conversationId, execute };
-  scene = owned;
-  return () => { if (scene === owned) scene = null; };
+  scenes.set(conversationId, owned);
+  return () => { if (scenes.get(conversationId) === owned) scenes.delete(conversationId); };
 }
 
 const server = new Server({ name: 'cesium-mcp', version: '1.146.0' }, { capabilities: { tools: {} } });
@@ -48,7 +48,9 @@ server.setRequestHandler(CallToolRequestSchema, async request => {
     else if (validation.knownTool && !validation.valid) result = { success: false, error: 'INVALID_SCENE_ARGUMENTS', issues: validation.issues };
     else {
       const hostTool = hostTools.has(name);
-      const owned = hostTool ? view : scene;
+      const id = typeof conversationId === 'string' ? conversationId : '';
+      const view = views.get(id);
+      const owned = hostTool ? view : scenes.get(id);
       if (!owned || owned.conversationId !== conversationId) result = name === 'getSceneState'
         ? { success: true, data: { opened: false, scene: 'Cesium', next: 'data_download_load(taskId)' } }
         : hostTool ? { success: false, error: 'VIEW_NOT_AVAILABLE', message: '当前对话地图工作区未打开' }
@@ -60,7 +62,7 @@ server.setRequestHandler(CallToolRequestSchema, async request => {
             const state = await view.execute('getViewMode', {}) as { data?: { mode: string } };
             result = { ...result, data: { ...(result.data as object), viewMode: state.data?.mode, visible: state.data?.mode === '3d' } };
           }
-          if ((hostTool ? view : scene) !== owned) result = { success: false, error: 'SCENE_SESSION_CHANGED', message: '三维场景或对话已切换' };
+          if ((hostTool ? views : scenes).get(id) !== owned || views.get(id) !== view) result = { success: false, error: 'SCENE_SESSION_CHANGED', message: '三维场景或对话已切换' };
         } catch (cause) { result = { success: false, error: cause instanceof Error ? cause.message : String(cause) }; }
       }
     }

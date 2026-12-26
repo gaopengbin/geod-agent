@@ -79,10 +79,13 @@ the upstream executable has not been modified.
 
 ## Codex and Node runtime
 
-The release preparation script bundles OpenAI Codex 0.159.2 under Apache-2.0
-and Node.js 24 LTS under its distributed license. The exact binary versions,
-official download locations and SHA-256 values are recorded in the generated
-`codex-runtime/manifest.json`. Their complete license and notice texts ship as
+GeoD distributes a modified Windows build of OpenAI Codex 0.159.2 under
+Apache-2.0 and Node.js 24 LTS under its distributed license. GeoD changes the
+local Responses connection in `codex.exe` to use an authenticated Windows named
+pipe and disables HTTP fallback for that endpoint. The reviewed changes are in
+`vendor/codex-0.159.2-geod-ipc-v1.patch`. The original Codex helpers remain
+unchanged. The generated `codex-runtime/manifest.json` records the OpenAI source
+archive, revision, patch and executable hashes. License and notice texts ship as
 `CODEX-LICENSE.txt`, `CODEX-NOTICE.txt` and `NODE-LICENSE.txt` in that directory.
 These runtime components do not include the Codex desktop GUI or grant access
 to an OpenAI model or subscription.
@@ -348,3 +351,55 @@ Copyright (c) 2025-2026 gaopengbin. The complete license is included as LICENSE.
 source and adapted-file hashes are retained in crates/geod-earth-history/UPSTREAM.json.
 Google Earth and imagery-provider credits belong to their respective owners and
 are retained in the metadata of downloaded historical imagery.
+
+
+## Orca desktop components
+
+https://github.com/stablyai/orca/tree/c10dcb57701fe7fa9270268f6240158a83481ba4
+
+MIT License
+
+Copyright (c) 2026 Lovecast Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+## ws 8.23.4
+
+https://github.com/websockets/ws (MIT)
+
+Copyright (c) 2011 Einar Otto Stangvik <einaros@gmail.com>
+Copyright (c) 2013 Arnout Kazemier and contributors
+Copyright (c) 2016 Luigi Pinca and contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

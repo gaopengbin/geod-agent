@@ -1,3 +1,4 @@
+import { failedBeforeModel } from './codex-recovery.ts';
 import type { DisplayMessage } from './pending-generations.ts';
 
 export interface GenerationTokenReceipt {
@@ -61,6 +62,10 @@ export function turnUsageSources(messages: DisplayMessage[]): Record<string, Tur
     if (item.turnId) runs.add(item.turnId);
     if (item.modelReceipts) receipts.push(...item.modelReceipts);
     if (item.turnOutcome?.generationId) receipts.push({generationId:item.turnOutcome.generationId,state:'unknown'});
+    // A failure before dispatch has no model receipt to look up. Always keep
+    // previous turns and any recorded generation, even if the status is stale.
+    if (failedBeforeModel(item.turnOutcome?.code) && !item.turnOutcome?.generationId && !item.modelReceipts?.length && item.turnId)
+      runs.delete(item.turnId);
     if (item.turnOutcome || item.role==='assistant' && item.phase!=='progress') {
       sources[item.id] = {runIds:[...runs],receipts:mergeReceipts(receipts)};
       runs = new Set(); receipts = [];

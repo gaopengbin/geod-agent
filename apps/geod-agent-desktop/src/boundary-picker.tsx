@@ -30,7 +30,7 @@ export function BoundaryPicker({ items, active, disabled, onSelect, onCombine, o
         <ScrollArea className="boundary-picker-list" style={{ height: Math.min(items.length * 45, 240) }}>
           {items.map(item => <div key={item.boundaryId} className={`boundary-picker-item ${active?.boundaryId === item.boundaryId ? "active" : ""}`}>
             <input type="checkbox" checked={selected.includes(item.boundaryId)} disabled={busy} aria-label={t("选择{0}", {"0": name(item.name)})} onChange={event => setSelected(current => event.target.checked ? [...current, item.boundaryId] : current.filter(id => id !== item.boundaryId))}/>
-            <button type="button" disabled={busy} onClick={() => void run(() => onSelect(item.boundaryId))}><span>{name(item.name)}</span><small>{item.polygonCount} {t(" 个面")}{item.inputIds.length > 0 ? t(" · 合并 {0} 个范围", {"0": item.inputIds.length}) : ""}</small></button>
+            <button type="button" disabled={busy} onClick={() => void run(() => onSelect(item.boundaryId))}><span>{name(item.name)}</span><small>{item.polygonCount} {t(" 个面")}{(item.inputIds?.length ?? 0) > 0 ? t(" · 合并 {0} 个范围", {"0": (item.inputIds?.length ?? 0)}) : ""}</small></button>
           </div>)}
         </ScrollArea>
         <div className="boundary-picker-footer"><span>{selected.length ? t("已选择 {0} 个", {"0": selected.length}) : t("范围会随会话保存")}</span><Button type="button" variant="outline" size="sm" disabled={busy || selected.length < 2} onClick={() => void run(() => onCombine(selected))}>{busy ? t("处理中…") : t("合并范围")}</Button></div>

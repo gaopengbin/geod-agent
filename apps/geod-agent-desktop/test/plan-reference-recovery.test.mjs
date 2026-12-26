@@ -30,3 +30,12 @@ test('new chats stay quiet and canonical Windows paths retain their original wor
 test('legacy snake-case reports are compatible and ownership failures never activate a task',()=>{
  const next=recoverPlanReferences({planIds:['x','y']},{bound:[],rejected:[{plan_id:'x',code:'PLAN_NOT_FOUND',message:'missing'},{planId:'y',code:'PLAN_NOT_OWNED',message:'owner'}]});assert.deepEqual(next.planIds,[]);assert.deepEqual(next.unavailablePlanIds,['x','y']);
 });
+
+test('a split must not touch a plan when the stored workspace differs from the fallback',async()=>{
+ let claims=0
+ await assert.rejects(loadHistoryWorkspace(async()=>({directory:'D:/initial'}),async()=>{claims++;return {bound:['a'],rejected:[]}},['a'],'G:/old'),e=>e.code==='WORKSPACE_NOT_BOUND')
+ assert.equal(claims,0)
+ const own=await loadHistoryWorkspace(async()=>({directory:'D:/initial',permission:'confirmEach'}),async ids=>({bound:ids,rejected:[]}),['a'],'D:/initial/')
+ assert.deepEqual(own.claim.bound,['a'])
+ assert.equal(own.workspace.permission,'confirmEach')
+})

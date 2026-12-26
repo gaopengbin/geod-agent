@@ -220,6 +220,7 @@ fn refuse_persisted_credentials_and_invalid_formats() {
         name: "OSM".into(),
         endpoint: "https://overpass-api.de/api/interpreter".into(),
         tags: vec![],
+        required_tags:vec![],name_contains:None,
     };
     r.zoom_levels.clear();
     assert!(geod_vector::plan(r).is_err());
@@ -242,6 +243,7 @@ async fn polygon_filters_actual_osm_geojson_and_geopackage_outputs() {
         name: "OSM polygon fixture".into(),
         endpoint: url.replace("/{z}/{x}/{y}.pbf", "/osm"),
         tags: vec![],
+        required_tags:vec![],name_contains:None,
     };
     r.zoom_levels.clear();
     r.outputs = vec![OutputFormat::Geojson, OutputFormat::Gpkg];
@@ -288,6 +290,48 @@ async fn polygon_filters_actual_osm_geojson_and_geopackage_outputs() {
             .feature_count,
         3
     );
+    server.abort();
+}
+
+#[tokio::test]
+async fn combined_osm_conditions_reach_verified_outputs_and_old_sources_keep_their_fingerprint(){
+    use geod_vector::OsmTag;
+    use serde_json::json;
+    let legacy=json!({"type":"osm","id":"osm","name":"OSM","endpoint":"https://overpass-api.de/api/interpreter","tags":[{"key":"amenity","value":"cafe"}]});
+    let source:Source=serde_json::from_value(legacy.clone()).unwrap();
+    assert_eq!(serde_json::to_value(source).unwrap(),legacy,"New optional filters must not invalidate persisted plans");
+    let body=serde_json::to_vec(&json!({"elements":[
+        {"type":"node","id":1,"lon":1,"lat":1,"tags":{"name":"Alpha.*店 East","brand":"Brand A","amenity":"cafe"}},
+        {"type":"node","id":2,"lon":1,"lat":1,"tags":{"name":"Alpha.*店 East","brand":"Other","amenity":"cafe"}},
+        {"type":"node","id":3,"lon":1,"lat":1,"tags":{"name":"AlphaXYZ店 East","brand":"Brand A","amenity":"cafe"}}
+    ]})).unwrap();
+    let(url,_,server)=server(body,false,false).await;
+    let mut r=request(url.clone());r.zoom_levels.clear();r.bounds=[0.,0.,2.,2.];r.outputs=vec![OutputFormat::Geojson,OutputFormat::Gpkg];
+    r.source=Source::Osm{id:"osm".into(),name:"Combined conditions".into(),endpoint:url.replace("/{z}/{x}/{y}.pbf","/osm"),tags:vec![OsmTag{key:"amenity".into(),value:Some("cafe".into())}],required_tags:vec![OsmTag{key:"brand".into(),value:Some("Brand A".into())}],name_contains:Some("alpha.*店".into())};
+    let plan=geod_vector::plan(r).unwrap();let root=tempfile::tempdir().unwrap();
+    let mut options=RunOptions::new(root.path().join("out"),root.path().join("cache"));options.network.allow_local_http=true;
+    let manifest=geod_vector::run(&plan,options,|_|{}).await.unwrap();
+    assert_eq!(manifest.feature_count,1);assert_eq!(geod_vector::inspect(&root.path().join("out")).unwrap().feature_count,1);
+    let collection:serde_json::Value=serde_json::from_slice(&std::fs::read(root.path().join("out/features.geojson")).unwrap()).unwrap();
+    assert_eq!(collection["features"][0]["id"],"node/1");
+    let metadata:serde_json::Value=serde_json::from_slice(&std::fs::read(root.path().join("out/osm-provenance.json")).unwrap()).unwrap();
+    assert_eq!(metadata["requiredTagsAll"][0]["key"],"brand");assert_eq!(metadata["nameContains"],"alpha.*店");
+    server.abort();
+}
+
+#[tokio::test]
+async fn local_delivery_failure_resumes_the_same_source_snapshot_without_another_download(){
+    use geod_vector::VectorProjector;
+    struct UnavailableFormat;
+    impl VectorProjector for UnavailableFormat{
+        fn reproject<'a>(&'a self,_path:&'a std::path::Path,_target:&'a str,_cancel:&'a AtomicBool)->std::pin::Pin<Box<dyn std::future::Future<Output=geod_vector::Result<()>>+Send+'a>>{Box::pin(async{Ok(())})}
+    }
+    let(url,hits,server)=server(br#"{"elements":[{"type":"node","id":1,"lon":1,"lat":1,"tags":{"name":"fixture"}}]}"#.to_vec(),false,false).await;
+    let mut r=request(url.clone());r.source=Source::Osm{id:"osm".into(),name:"Snapshot resume".into(),endpoint:url.replace("/{z}/{x}/{y}.pbf","/osm"),tags:vec![],required_tags:vec![],name_contains:None};r.bounds=[0.,0.,2.,2.];r.zoom_levels.clear();r.outputs=vec![OutputFormat::Shapefile];
+    let plan=geod_vector::plan(r).unwrap();let root=tempfile::tempdir().unwrap();
+    let options=||{let mut o=RunOptions::new(root.path().join("out"),root.path().join("cache"));o.network.allow_local_http=true;o.projector=Some(Arc::new(UnavailableFormat));o};
+    assert!(geod_vector::run(&plan,options(),|_|{}).await.is_err());let after_download=hits.load(Ordering::SeqCst);assert!(after_download>0);assert!(!root.path().join("out").exists());
+    let mut cached=0;assert!(geod_vector::run(&plan,options(),|p|cached=cached.max(p.cache_hits)).await.is_err());assert_eq!(hits.load(Ordering::SeqCst),after_download);assert_eq!(cached,1);
     server.abort();
 }
 

@@ -3,7 +3,10 @@
 mod gpkg;
 pub mod mvt;
 pub mod osm;
+pub mod poi;
 mod spatial;
+mod shapefile;
+pub use shapefile::inspect as inspect_shapefile_archive;
 
 use flate2::{write::GzEncoder, Compression};
 use futures_util::{stream, StreamExt};
@@ -46,6 +49,8 @@ pub enum Error {
     #[error("{0}")]
     Sqlite(#[from] rusqlite::Error),
 }
+#[cfg(test)]
+mod service_failover_tests;
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
@@ -70,10 +75,43 @@ pub enum Source {
         endpoint: String,
         #[serde(default)]
         tags: Vec<OsmTag>,
+        #[serde(default,skip_serializing_if="Vec::is_empty")]
+        required_tags: Vec<OsmTag>,
+        #[serde(default,skip_serializing_if="Option::is_none")]
+        name_contains: Option<String>,
+    },
+    #[serde(rename_all="camelCase")]
+    Poi {
+        id:String,
+        name:String,
+        provider:poi::Provider,
+        #[serde(default)] keyword:String,
+        #[serde(default,skip_serializing_if="Option::is_none")] category:Option<String>,
     },
 }
 fn default_overpass() -> String {
     "https://maps.mail.ru/osm/tools/overpass/api/interpreter".into()
+}
+// Adapted contract from GeoD 3.6.28 (4731c29a): fail over public services,
+// never forward custom endpoint credentials or treat incomplete JSON as success.
+const PUBLIC_OVERPASS: &[&str] = &[
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
+];
+fn osm_endpoints(endpoint:&str,network:&NetworkOptions)->Vec<String>{
+    let mut result=vec![endpoint.to_owned()];
+    if PUBLIC_OVERPASS.contains(&endpoint)&&network.headers.is_empty()&&network.query.is_empty(){
+        result.extend(PUBLIC_OVERPASS.iter().filter(|v|**v!=endpoint).map(|v|(*v).to_owned()));
+    }
+    result
+}
+fn osm_service_failure(error:&Error)->bool{
+    match error {
+        Error::Network(message)=>message.strip_prefix("HTTP ").and_then(|v|v.parse::<u16>().ok())
+            .map(|s|s==408||s==429||(500..600).contains(&s)).unwrap_or(true),
+        _=>false,
+    }
 }
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -96,6 +134,7 @@ pub enum OutputFormat {
     Mbtiles,
     Geojson,
     Gpkg,
+    Shapefile,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -156,6 +195,8 @@ pub struct Manifest {
     pub failures: Vec<TileFailure>,
     pub warnings: Vec<String>,
     pub assets: Vec<Asset>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub shapefile:Option<Value>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -179,6 +220,10 @@ fn default_crs()->String{"EPSG:4326".into()}
 pub trait VectorProjector: Send + Sync {
     fn reproject<'a>(&'a self,path:&'a Path,target:&'a str,cancel:&'a AtomicBool)
         ->std::pin::Pin<Box<dyn std::future::Future<Output=Result<()>>+Send+'a>>;
+    fn shapefile<'a>(&'a self,_input:&'a Path,_directory:&'a Path,_target:&'a str,_cancel:&'a AtomicBool)
+        ->std::pin::Pin<Box<dyn std::future::Future<Output=Result<Value>>+Send+'a>>{
+        Box::pin(async{Err(Error::InvalidPlan("Shapefile delivery runtime is unavailable".into()))})
+    }
 }
 pub struct RunOptions {
     pub projector: Option<Arc<dyn VectorProjector>>,
@@ -206,21 +251,22 @@ impl RunOptions {
 impl Source {
     pub fn name(&self) -> &str {
         match self {
-            Self::Mvt { name, .. } | Self::Osm { name, .. } => name,
+            Self::Mvt { name, .. } | Self::Osm { name, .. } | Self::Poi{name,..} => name,
         }
     }
     pub fn url(&self) -> &str {
         match self {
             Self::Mvt { url_template, .. } => url_template,
             Self::Osm { endpoint, .. } => endpoint,
+            Self::Poi{provider,..}=>provider.endpoint(),
         }
     }
 }
 pub fn plan(mut request: Request) -> Result<Plan> {
     if let Some(crs)=&mut request.target_crs {
         *crs=geod_core::crs::normalize(crs).map_err(|e|Error::InvalidPlan(e.message))?;
-        if crs!="EPSG:4326" && request.outputs != [OutputFormat::Gpkg] {
-            return Err(Error::InvalidPlan("自选矢量坐标系请使用 GeoPackage；GeoJSON 固定为 WGS84，PBF/MBTiles 保留源瓦片网格".into()));
+        if crs!="EPSG:4326" && request.outputs.iter().any(|f|!matches!(f,OutputFormat::Gpkg|OutputFormat::Shapefile)) {
+            return Err(Error::InvalidPlan("自选矢量坐标系请使用 GeoPackage 或 Shapefile；GeoJSON 固定为 WGS84，PBF/MBTiles 保留源瓦片网格".into()));
         }
     }
     if let Some(boundary) = &mut request.boundary {
@@ -238,7 +284,7 @@ pub fn plan(mut request: Request) -> Result<Plan> {
     request.outputs.sort_by_key(|f| *f as u8);
     request.outputs.dedup();
     let (id, name) = match &request.source {
-        Source::Mvt { id, name, .. } | Source::Osm { id, name, .. } => (id, name),
+        Source::Mvt { id, name, .. } | Source::Osm { id, name, .. } | Source::Poi{id,name,..} => (id, name),
     };
     if id.is_empty() || id.len() > 128 || name.is_empty() || name.len() > 256 {
         return Err(Error::InvalidPlan(
@@ -302,7 +348,13 @@ pub fn plan(mut request: Request) -> Result<Plan> {
             }
             spatial::tiles(&request)?.len() as u64
         }
-        Source::Osm { tags, .. } => {
+        Source::Poi{keyword,category,..}=>{
+            poi::validate(keyword,category.as_deref())?;
+            if !request.zoom_levels.is_empty()||request.outputs.iter().any(|f|matches!(f,OutputFormat::Pbf|OutputFormat::Mbtiles)){
+                return Err(Error::InvalidPlan("POI downloads use GeoJSON/GeoPackage and do not use tile zoom levels".into()));
+            }1
+        },
+        Source::Osm { tags, required_tags, name_contains, .. } => {
             if !request.zoom_levels.is_empty() {
                 return Err(Error::InvalidPlan(
                     "OSM feature downloads do not use zoom levels".into(),
@@ -317,12 +369,12 @@ pub fn plan(mut request: Request) -> Result<Plan> {
                     "OSM outputs are GeoJSON or GeoPackage; PBF here means vector tiles".into(),
                 ));
             }
-            if tags.len() > 32 {
+            if tags.len() > 32 || required_tags.len() > 32 {
                 return Err(Error::InvalidPlan(
                     "At most 32 OSM tag selectors are supported".into(),
                 ));
             }
-            osm::query_boundary(request.bounds, tags, request.boundary.as_ref())?;
+            osm::query_filtered(request.bounds,tags,required_tags,name_contains.as_deref(),request.boundary.as_ref())?;
             1
         }
     };
@@ -382,6 +434,40 @@ struct Downloader {
     cancel: Arc<AtomicBool>,
 }
 impl Downloader {
+    async fn fetch_osm(&self,endpoints:&[String],query:&str,mut switching:impl FnMut(usize))->Result<Vec<u8>>{
+        let deadline=tokio::time::Instant::now()+Duration::from_secs(300);
+        let mut observations=Vec::new();
+        for (index,endpoint) in endpoints.iter().enumerate(){
+            check_cancel(&self.cancel)?;
+            if index>0{switching(index);}
+            // Try the next independent public service before repeating a slow
+            // endpoint. Custom/credentialed services retain their retry policy.
+            let retries=if endpoints.len()>1{0}else{self.retries};
+            let attempt=if endpoints.len()>1{
+                tokio::time::timeout_at(deadline,self.fetch_with_retries("overpass",endpoint,Some(query),128*1024*1024,retries)).await
+                    .unwrap_or_else(|_|Err(Error::Network("OSM public service deadline exceeded; no partial result was exported".into())))
+            }else{self.fetch_with_retries("overpass",endpoint,Some(query),128*1024*1024,retries).await};
+            match attempt{
+                Ok(bytes)=>{
+                    // Reject Overpass remark/timeout/partial data before any export.
+                    osm::decode(&bytes)?;
+                    return Ok(bytes);
+                },
+                Err(error)=>{
+                    // Only known credential-free mirrors reach this multi-
+                    // source path. Keep safe host/reason evidence, never the
+                    // query, headers, credentials or provider response body.
+                    if endpoints.len()==1{return Err(error);}
+                    let host=Url::parse(endpoint).ok().and_then(|u|u.host_str().map(str::to_owned)).unwrap_or_else(||"public-service".into());
+                    let reason=match &error{Error::Network(message)=>message.clone(),_=>"数据完整性校验未通过".into()};
+                    observations.push(format!("{host}: {reason}"));
+                    if osm_service_failure(&error)&&index+1<endpoints.len(){continue;}
+                    return Err(Error::Network(format!("OSM_SERVICE_UNAVAILABLE: 公开 OSM 服务未完成取数（{}）。未交付空结果；原计划保留。请检查网络与该服务状态后继续原任务，或明确改选数据源。",observations.join("; "))));
+                },
+            }
+        }
+        Err(Error::Network("No OSM service is configured".into()))
+    }
     fn new(options: &RunOptions) -> Result<Self> {
         let mut headers = HeaderMap::new();
         for (k, v) in &options.network.headers {
@@ -415,9 +501,11 @@ impl Downloader {
             cancel: options.cancel.clone(),
         })
     }
-    async fn fetch(&self, url: &str, body: Option<&str>, limit: usize) -> Result<Vec<u8>> {
+    async fn fetch(&self, endpoint: &str, url: &str, limit: usize) -> Result<Vec<u8>> {
+        self.fetch_with_retries(endpoint,url,None,limit,self.retries).await
+    }
+    async fn fetch_with_retries(&self,endpoint:&str,url:&str,body:Option<&str>,limit:usize,retries:u8)->Result<Vec<u8>>{
         use geod_core::acquisition_diagnostic::{data_http, data_phase};
-        let endpoint = if body.is_some() { "overpass" } else { "vector-tiles" };
         let mut url = validate_url(url, self.network.allow_local_http)?;
         data_phase("base_download");
         let auth = !self.network.headers.is_empty() || !self.network.query.is_empty();
@@ -427,7 +515,7 @@ impl Downloader {
                 pairs.append_pair(k, v);
             }
         }
-        for attempt in 0..=self.retries {
+        for attempt in 0..=retries {
             check_cancel(&self.cancel)?;
             let request = if let Some(body) = body {
                 let mut get_url=url.clone();get_url.query_pairs_mut().append_pair("data",body);
@@ -442,7 +530,7 @@ impl Downloader {
             match response {
                 Ok(response) => {
                     let status = response.status();
-                    let rejected = !status.is_success() && (!(status.as_u16() == 429 || status.is_server_error()) || attempt == self.retries);
+                    let rejected = !status.is_success() && (!(status.as_u16() == 429 || status.is_server_error()) || attempt == retries);
                     data_http(endpoint, response.url(), auth, Some(status.as_u16()), rejected.then_some("SOURCE_HTTP"));
                     if status.is_success() {
                         if response.content_length().is_some_and(|n| n > limit as u64) {
@@ -462,7 +550,7 @@ impl Downloader {
                         }.await;
                         match content {
                             Ok(bytes) => return Ok(bytes),
-                            Err(Error::Network(_)) if attempt < self.retries => {
+                            Err(Error::Network(_)) if attempt < retries => {
                                 tokio::select! {_=cancelled(&self.cancel)=>return Err(Error::Cancelled),_=tokio::time::sleep(Duration::from_millis(500u64<<attempt))=>{}}
                                 continue;
                             }
@@ -486,7 +574,7 @@ impl Downloader {
                 }
                 Err(error) => {
                     if error.is_builder(){return Err(Error::InvalidPlan("Invalid HTTP request configuration".into()));}
-                    if attempt == self.retries {
+                    if attempt == retries {
                         data_http(endpoint, &url, auth, None, Some("SOURCE_NETWORK"));
                         return Err(Error::Network("Connection failed or timed out".into()));
                     }
@@ -543,6 +631,7 @@ pub async fn run(
         .join(&auth_digest[..16]);
     fs::create_dir_all(&cache)?;
     let downloader = Downloader::new(&options)?;
+    if plan.request.outputs.contains(&OutputFormat::Shapefile)&&options.projector.is_none(){return Err(Error::InvalidPlan("请先安装矢量转换组件，再按原计划交付 Shapefile".into()));}
     check_cancel(&options.cancel)?;
     let mut status = Progress {
         phase: "downloading".into(),
@@ -570,28 +659,44 @@ pub async fn run(
         failures: vec![],
         warnings: vec![],
         assets: vec![],
+        shapefile:None,
     };
     manifest.warnings.push("GeoJSON and GeoPackage retain complete features intersecting the requested area, excluding holes and outside features; geometry is not cut at the boundary. PBF and MBTiles retain complete selected tiles.".into());
     match &plan.request.source {
-        Source::Osm { endpoint, tags, .. } => {
-            let bytes = downloader
-                .fetch(
-                    endpoint,
-                    Some(&osm::query_boundary(
-                        plan.request.bounds,
-                        tags,
-                        plan.request.boundary.as_ref(),
-                    )?),
-                    128 * 1024 * 1024,
-                )
-                .await?;
+        Source::Poi{provider,keyword,category,..}=>{
+            let features=poi::download(&downloader,*provider,plan.request.bounds,keyword,category.as_deref(),|done,total,bytes|{
+                status.completed=done as u64;status.total=total as u64;status.bytes=bytes;progress(status.clone());
+            }).await?;
+            for feature in features{check_cancel(&options.cancel)?;if area.feature(&feature)?{writer.add(&feature)?;}}
+            let evidence=json!({"provider":provider.name(),"service":provider.endpoint(),"retrievedAt":chrono::Utc::now().to_rfc3339(),"sourceUpdatedAt":null,"sourceCrs":"GCJ02","normalizationCrs":"EPSG:4326","outputCrs":manifest.output_crs,"coordinateConversion":"approximate inverse; not survey-grade","query":keyword,"category":category,"scope":"all verified pages of this provider query, not a census of all real-world POIs","licence":"Subject to your provider account permissions and API terms"});
+            fs::write(stage.path().join("poi-provenance.json"),serde_json::to_vec_pretty(&evidence)?)?;
+            manifest.assets.push(asset(stage.path(),"poi-provenance.json","source-metadata")?);
+            manifest.warnings.push("POI results are provider search results, not proof of a complete real-world inventory. Source coordinates are GCJ02; exported WGS84 coordinates use an approximate inverse. Provider update time is unknown unless supplied in source attributes.".into());
+        },
+        Source::Osm { endpoint, tags, required_tags, name_contains, .. } => {
+            let endpoints=osm_endpoints(endpoint,&options.network);
+            let query=osm::query_filtered(plan.request.bounds,tags,required_tags,name_contains.as_deref(),plan.request.boundary.as_ref())?;
+            // Freeze a complete response for this task destination. A stopped
+            // local format step resumes from the same source snapshot, while
+            // a new task cannot accidentally inherit an old query snapshot.
+            let snapshot=cache.join(format!("osm-{}",hex(&Sha256::digest(options.output_dir.to_string_lossy().as_bytes()))));
+            fs::create_dir_all(&snapshot)?;
+            let cached=if fs::metadata(snapshot.join("source.json")).is_ok_and(|m|m.len()<=128*1024*1024){
+                match(fs::read(snapshot.join("source.json")),fs::read_to_string(snapshot.join("source.sha256"))){
+                    (Ok(bytes),Ok(hash))if hash==hex(&Sha256::digest(&bytes))&&osm::decode(&bytes).is_ok()=>Some(bytes),_=>None,
+                }
+            }else{None};
+            let bytes=if let Some(bytes)=cached{status.cache_hits+=1;progress(status.clone());bytes}else{
+                let bytes=downloader.fetch_osm(&endpoints,&query,|_|{status.phase="switching_source".into();progress(status.clone());}).await?;
+                atomic_write(&snapshot.join("source.json"),&bytes)?;atomic_write(&snapshot.join("source.sha256"),hex(&Sha256::digest(&bytes)).as_bytes())?;bytes
+            };
             status.bytes = bytes.len() as u64;
             let decoded = osm::decode(&bytes)?;
             manifest.data_timestamp = decoded.timestamp;
             manifest.warnings.extend(decoded.warnings);
             for feature in decoded.features {
                 check_cancel(&options.cancel)?;
-                if area.feature(&feature)? {
+                if osm::matches_filters(&feature,required_tags,name_contains.as_deref())&&area.feature(&feature)? {
                     writer.add(&feature)?;
                 }
             }
@@ -599,6 +704,9 @@ pub async fn run(
             manifest
                 .assets
                 .push(asset(stage.path(), "osm-response.json", "osm-source")?);
+            let provenance=json!({"provider":"OpenStreetMap","licence":"ODbL 1.0","attribution":"© OpenStreetMap contributors","dataTimestamp":manifest.data_timestamp,"categoryTagsAny":tags,"requiredTagsAll":required_tags,"nameContains":name_contains,"nameField":"name","nameMatch":"case-insensitive literal substring","query":query,"scope":"complete intersecting OSM features, not a real-world census"});
+            fs::write(stage.path().join("osm-provenance.json"),serde_json::to_vec_pretty(&provenance)?)?;
+            manifest.assets.push(asset(stage.path(),"osm-provenance.json","source-metadata")?);
             status.completed = 1;
             manifest.warnings.push(
                 "OSM features keep complete geometry and may extend beyond the requested bounds."
@@ -612,6 +720,10 @@ pub async fn run(
             attribution,
             ..
         } => {
+            if plan.request.outputs.contains(&OutputFormat::Shapefile){
+                fs::write(stage.path().join("mvt-provenance.json"),serde_json::to_vec_pretty(&json!({"source":plan.request.source.name(),"urlTemplate":url_template,"attribution":attribution,"layers":layers,"zoomLevels":plan.request.zoom_levels,"scope":"selected complete MVT features; tile/provider generalization is retained"}))?)?;
+                manifest.assets.push(asset(stage.path(),"mvt-provenance.json","source-metadata")?);
+            }
             let mb = if plan.request.outputs.contains(&OutputFormat::Mbtiles) {
                 Some(mbtiles(stage.path(), plan, attribution)?)
             } else {
@@ -655,7 +767,7 @@ pub async fn run(
                         .replace("{z}", &z.to_string())
                         .replace("{x}", &x.to_string())
                         .replace("{y}", &row.to_string());
-                    downloader_ref.fetch(&url, None, 24 * 1024 * 1024).await
+                    downloader_ref.fetch("vector-tiles", &url, 24 * 1024 * 1024).await
                 };
                 let result = result.and_then(|bytes| {
                     let features = mvt::decode(&bytes, z, x, y, &[])?;
@@ -797,12 +909,23 @@ pub async fn run(
     status.phase = "packaging".into();
     progress(status.clone());
     let (count, preview_count, mut assets) = writer.finish(stage.path())?;
-    if manifest.output_crs != "EPSG:4326" {
+    if manifest.output_crs != "EPSG:4326"&&plan.request.outputs.contains(&OutputFormat::Gpkg) {
         status.phase="reprojecting".into();progress(status.clone());
         let projector=options.projector.as_ref().ok_or_else(||Error::InvalidPlan("请先安装矢量转换技能".into()))?;
         projector.reproject(&stage.path().join("features.gpkg"),&manifest.output_crs,&options.cancel).await?;
         let item=assets.iter_mut().find(|a|a.kind=="gpkg").ok_or_else(||Error::InvalidData("坐标转换缺少 GeoPackage".into()))?;
         *item=asset(stage.path(),"features.gpkg","gpkg")?;
+    }
+    if plan.request.outputs.contains(&OutputFormat::Shapefile){
+        status.phase="packaging".into();progress(status.clone());
+        let exporter=options.projector.as_ref().ok_or_else(||Error::InvalidPlan("Shapefile 转换组件不可用".into()))?;
+        let receipt=exporter.shapefile(&stage.path().join("features.geojson"),stage.path(),&manifest.output_crs,&options.cancel).await?;
+        if receipt["featureCount"]!=count||receipt["outputCrs"]!=manifest.output_crs{return Err(Error::InvalidData("Shapefile 成果与计划不一致".into()));}
+        inspect_shapefile_archive(&stage.path().join("shapefile.zip"),count,&manifest.output_crs)?;
+        assets.push(asset(stage.path(),"shapefile.zip","shapefile")?);
+        if !plan.request.outputs.contains(&OutputFormat::Geojson){fs::remove_file(stage.path().join("features.geojson"))?;assets.retain(|a|a.kind!="geojson");}
+        manifest.shapefile=Some(receipt);
+        manifest.warnings.push("Shapefile 按几何类型分层，字段名映射和 UTF-8 配套文件已打包。DBF 为字符串兼容视图；完整原始属性、类型和要素 ID 保存在 ZIP 内 attributes.jsonl，通过 GD_ROW_ID 对应。".into());
     }
     manifest.feature_count = count;
     manifest.preview_feature_count = preview_count;
@@ -901,7 +1024,7 @@ struct FeatureWriter {
 }
 impl FeatureWriter {
     fn new(root: &Path, outputs: &[OutputFormat]) -> Result<Self> {
-        let mut json = if outputs.contains(&OutputFormat::Geojson) {
+        let mut json = if outputs.contains(&OutputFormat::Geojson)||outputs.contains(&OutputFormat::Shapefile) {
             Some(BufWriter::new(File::create(root.join("features.geojson"))?))
         } else {
             None
@@ -973,7 +1096,7 @@ pub fn inspect(root: &Path) -> Result<Manifest> {
         || !manifest.assets.iter().any(|a| {
             matches!(
                 a.kind.as_str(),
-                "geojson" | "gpkg" | "mbtiles" | "pbf-index"
+                "geojson" | "gpkg" | "mbtiles" | "pbf-index" | "shapefile"
             )
         })
         || manifest.preview_feature_count > manifest.feature_count
@@ -1003,6 +1126,7 @@ pub fn inspect(root: &Path) -> Result<Manifest> {
                 entry.path
             )));
         }
+        if entry.kind=="shapefile"{inspect_shapefile_archive(&root.join(&entry.path),manifest.feature_count,&manifest.output_crs)?;}
         if matches!(entry.kind.as_str(), "gpkg" | "mbtiles" | "pbf-index") {
             let db = Connection::open_with_flags(
                 root.join(&entry.path),

@@ -1,3 +1,5 @@
+@import "./orca/desktop.css";
+
 /* The split grid has one width source. Handles overlap boundaries without taking content space. */
 .resizable-workspace { position: relative; width: 100%; min-width: 0; }
 .workspace-separator { position: absolute; top: 0; bottom: 0; z-index: 12; display: flex; align-items: center; justify-content: center; width: 12px; margin-left: -6px; cursor: col-resize; touch-action: none; outline: none; }
@@ -11,35 +13,47 @@
 .app-header.custom-titlebar { background: var(--app-frame); border-bottom: 0; }
 .resizable-workspace > :is(.agent-primary, .map-column, .right-panel, .extension-store, .source-page) { margin: 0; border: 0; border-radius: 0; box-shadow: none; }
 .resizable-workspace > .agent-primary { border: 0; }
-.resizable-workspace > .right-panel { margin: 12px 12px 12px 8px; border: 1px solid var(--app-line); border-radius: 14px; }
-.resizable-workspace > .map-column { position: relative; overflow: hidden; margin: 12px 0 12px 12px; border-radius: 14px; }
+.resizable-workspace > .map-column { position: relative; overflow: hidden; }
+.resizable-workspace > .map-column .map-attribution { bottom: 8px; font-size: 11px; }
+.resizable-workspace[data-map-split="true"] > .agent-primary { border-inline-start: 1px solid var(--app-line); }
 .data-preview-overlay { position: absolute; inset: 0; z-index: 9; display: flex; background: var(--app-surface); }
 .data-preview-overlay[hidden] { display: flex; visibility: hidden; pointer-events: none; }
 .data-preview-view-switch { position: absolute; top: 12px; right: 12px; z-index: 4; padding: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--background); box-shadow: 0 2px 10px #00000012; }
 .data-preview-loading { margin: auto; color: var(--app-soft-text); }
 .empty-map-entry { margin-left: auto; gap: 6px; }
-.resizable-workspace .agent-header { height: 56px; padding: 0 28px; border: 0; border-radius: 0; }
-.resizable-workspace .agent-messages-viewport { padding: 20px 28px 16px; }
-.resizable-workspace .geod-message-group { gap: 24px; max-width: 720px; margin-inline: auto; width: 100%; }
+.resizable-workspace .agent-primary { --conversation-gutter: 24px; }
+.resizable-workspace .agent-header { height: 52px; padding: 0 var(--conversation-gutter, 24px); border: 0; border-radius: 0; }
+.resizable-workspace[data-map-split="true"] .agent-header { border-bottom: 1px solid var(--app-line); }
+.resizable-workspace .agent-messages-viewport { padding: 20px var(--conversation-gutter, 24px) 16px; }
+.resizable-workspace .geod-message-group { gap: 20px; max-width: 720px; margin-inline: auto; width: 100%; }
 .resizable-workspace .geod-message [data-slot="message-header"] { font-size: 12px; font-weight: 400; }
 .resizable-workspace .geod-message-body { font-size: 16px; line-height: 1.75; }
 .resizable-workspace .geod-message-user [data-slot="message-bubble-content"] { padding: 11px 16px; border-radius: 22px; max-width: 88%; }
-.resizable-workspace .agent-composer > .geod-prompt-input { max-width: 760px; margin-inline: auto; width: 100%; }
+.resizable-workspace .agent-composer { padding-inline: var(--conversation-gutter, 24px); }
+.resizable-workspace .agent-start-screen .agent-composer { padding-inline: 0; }
+.resizable-workspace .agent-composer > .geod-prompt-input { max-width: 720px; margin-inline: auto; width: 100%; }
 .resizable-workspace .geod-message-user [data-slot="message-header"] { display: none; }
 .resizable-workspace .agent-work-records { border-radius: 0; background: transparent; padding-inline: 0; }
 .resizable-workspace > .conversation-sidebar, .resizable-workspace > .agent-primary, .resizable-workspace > .map-column, .resizable-workspace > .right-panel { min-width: 0; min-height: 0; width: auto; height: auto; grid-row: 1; }
 .resizable-workspace > .conversation-sidebar { grid-column: 1; }
 .resizable-workspace > .agent-primary { grid-column: 2; }
-.resizable-workspace > .map-column { grid-column: 3; }
-.resizable-workspace > .right-panel { grid-column: 4; }
-.ai-workspace.resizable-workspace.results-open .right-panel { position: static; width: auto; max-width: none; box-shadow: none; z-index: auto; }
-.ai-workspace[data-tasks-overlay="true"].results-open .right-panel { position: absolute; grid-column: auto; grid-row: auto; top: 0; left: var(--canvas-start); right: 0; bottom: 0; margin: 12px; z-index: 10; animation: inspector-enter var(--app-motion-panel) var(--app-ease); }
-.ai-workspace:is([data-layout="overlay"], [data-layout="compact"]):not(.results-open) > .map-column { margin-right: 12px; }
+.resizable-workspace[data-map-split="true"] > .map-column { grid-column: 2; }
+.resizable-workspace[data-map-split="true"] > .agent-primary { grid-column: 3; }
+.ai-workspace[data-map-split="true"].results-open > .right-panel {
+  position: absolute;
+  grid-row: auto;
+  inset: 12px calc(var(--workspace-chat-width) + 12px) 38px auto;
+  width: min(392px, calc(var(--workspace-map-width) - 24px));
+  border: 1px solid var(--app-line);
+  border-radius: 12px;
+  box-shadow: 0 6px 24px var(--app-shadow);
+  z-index: 10;
+  animation: inspector-enter var(--app-motion-panel) var(--app-ease);
+}
 .ai-workspace[data-layout="single"] > :is(.map-column, .right-panel) { margin: 0; border: 0; border-radius: 0; }
-.ai-workspace[data-layout="single"] .agent-header { padding-inline: 18px; }
-.ai-workspace[data-layout="single"] .agent-messages-viewport { padding: 16px 18px; }
-.ai-workspace[data-layout="single"] .agent-composer { padding: 12px 14px 16px; }
-.ai-workspace[data-layout="single"] .geod-message-body { font-size: 15px; }
+.ai-workspace[data-layout="single"] .agent-primary { --conversation-gutter: 16px; }
+.ai-workspace[data-layout="single"] .agent-messages-viewport { padding-block: 16px; }
+.ai-workspace[data-layout="single"] .agent-composer { padding-block: 12px 16px; }
 .ai-workspace[data-layout="single"] > .map-column, .ai-workspace[data-layout="single"] > .right-panel { grid-column: 2; grid-row: 1; }
 .ai-workspace[data-layout="single"]:not(.new-chat):not(.management-page) > .agent-primary,
 .ai-workspace[data-layout="single"]:not(.management-page) > .map-column,
@@ -67,6 +81,9 @@
 @media (max-width: 600px) { .workspace-view-controls { margin-right: 4px; gap: 0; } .workspace-view-controls button { padding-inline: 7px; } .app-header .workspace-view-controls button > span { display: none; } .connection-label { display: none; } .custom-titlebar .header-right { margin-right: 8px; } }
 @media (max-width: 480px) { .custom-titlebar .brand strong { display: none; } }
 @keyframes inspector-enter { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: translateX(0); } }
+@media (prefers-reduced-motion: reduce) {
+  .ai-workspace[data-map-split="true"].results-open > .right-panel { animation: none; }
+}
 
 .right-panel.task-panel { display: flex; flex-direction: column; overflow: hidden; padding: 0; background: var(--app-surface); color: var(--app-text); font-size: 14px; line-height: 1.5; }
 .task-panel-heading { flex: none; display: flex; align-items: center; justify-content: space-between; height: var(--app-panel-heading-height); padding: 0 10px 0 16px; border-bottom: 1px solid var(--app-line); background: var(--app-surface); }

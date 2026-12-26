@@ -6,6 +6,7 @@ import {join,resolve} from 'node:path';
 import {RuntimePolicy,RUNTIME_TOOLS,hash,unsupportedSchemaErrors} from '../src-tauri/runtime-policy.mjs';
 import {GEOD_POLICY} from '../src-tauri/runtime-policy-geod.mjs';
 import {createHost} from '../src-tauri/codex-host.mjs';
+import {ResumedTools} from '../src-tauri/model-input-context.mjs';
 import {codexRequest} from '../../../packages/codex-protocol/codex-contract.mjs';
 const declared=JSON.parse(readFileSync(new URL('../src-tauri/codex-tools.json',import.meta.url)));
 const params={conversationId:'policy-test',input:'下载所选范围，保留确认的参数',permission:'fullAccess',outputCrs:'EPSG:4326'};
@@ -246,17 +247,67 @@ test('real bundled Codex: schema rejection and duplicate effects stay outside th
  finally{await host.close();}
 });
 
+test('upgrade relay requires a registered carrier, a selected contract and an unused call id from this run',()=>{
+ const module=declared.find(t=>t.function.name==='mcp_result_export');
+ const relay=new ResumedTools([module]);
+ const unrelated={tools:[{type:'function',name:'workspace_status'}]};
+ assert.strictEqual(relay.complete(unrelated),unrelated);
+ const registered={tools:[{type:'function',name:'mcp_call'}]};
+ const upgraded=relay.complete(registered);
+ assert(upgraded.tools.some(t=>t.name===module.function.name));
+ const item={type:'function_call',call_id:'one',name:module.function.name,id:'fc_one',arguments:'{"executionId":"fixture"}'};
+ const done={type:'response.output_item.done',item};
+ relay.select(registered);
+ assert.deepEqual(relay.frame(done),done,'unselected tools never enter the relay');
+ relay.select(relay.complete(registered));
+ assert.equal(relay.frame({type:'response.output_item.added',item}).item.name,'mcp_call');
+ assert.equal(relay.frame({type:'response.function_call_arguments.delta',item_id:item.id,delta:'x'}),null);
+ const record=relay.frame(done).item;
+ assert.deepEqual(relay.restore(record),item);
+ const input={tool:record.name,callId:item.call_id,arguments:JSON.parse(record.arguments)};
+ const unknown=e=>e.code==='TOOL_CONTRACT_MISMATCH';
+ assert.throws(()=>new ResumedTools([module]).unwrap(input,true),unknown);
+ assert.throws(()=>relay.unwrap({...input,callId:'foreign'},true),unknown);
+ assert.throws(()=>relay.unwrap({...input,arguments:{...input.arguments,toolName:'jobs_start'}},true),unknown);
+ assert.throws(()=>relay.unwrap({...input,arguments:{...input.arguments,arguments:{raw:'{}'}}},true),unknown);
+ assert.deepEqual(relay.unwrap(input,true),{tool:item.name,callId:item.call_id,arguments:{executionId:'fixture'}});
+ assert.throws(()=>relay.unwrap(input,true),unknown);
+ assert.throws(()=>relay.frame(done),unknown);
+});
+
 test('real bundled Codex refreshes dynamic contracts on durable thread resume while preserving historical calls',{skip:!process.env.GEOD_CODEX_EXE,timeout:60000},async()=>{
- const home=mkdtempSync(join(tmpdir(),'geod-policy-contract-')),oldFile=join(home,'old-tools.json');writeFileSync(oldFile,JSON.stringify(declared.filter(t=>t.function.name!=='mcp_result_export')));
- let listener,phase=0,round=0,threadId;const make=toolsFile=>createHost({codex:process.env.GEOD_CODEX_EXE,home,toolsFile,receive:fn=>{listener=fn;return()=>{};},emit:event=>{
+ const home=mkdtempSync(join(tmpdir(),'geod-policy-contract-')),oldFile=join(home,'old-tools.json');
+ writeFileSync(oldFile,JSON.stringify(declared.filter(t=>t.function.name!=='mcp_result_export')));
+ // Ask for the relevant tool family in both phases. An imagery-only prompt
+ // legitimately projects out the export schema, even in a fresh thread.
+ const input={...params,input:'请通过 MCP 连接器导出结果，保留确认的参数',workspace:home,history:[]};
+ let listener,phase=0,threadId;
+ const requests=[[],[]],calls=[];
+ const make=toolsFile=>createHost({codex:process.env.GEOD_CODEX_EXE,home,toolsFile,receive:fn=>{listener=fn;return()=>{};},emit:event=>{
   if(event.type==='model'){
-   const contract=codexRequest(event.request);if(phase===1){assert(contract.tools.some(t=>t.function.name==='mcp_result_export'),'Resume must install the new callable contract');assert(JSON.stringify(contract.messages).includes('historical-native-marker'));}
-   const call=round++===0?{id:'history-call',type:'function',function:{name:'workspace_status',arguments:'{}'}}:null;
-   listener({type:'response',requestId:event.requestId,value:{generationId:event.generationId,state:'settled',inputTokens:1,outputTokens:1,result:{content:call?null:'完成',toolCalls:call?[call]:[]}}});
-  }else if(event.type==='tool')listener({type:'response',requestId:event.requestId,value:{result:{status:'historical-native-marker'}}});
+   const first=requests[phase].push(event.request)===1;
+   const call={id:phase?'upgraded-call':'history-call',type:'function',function:phase
+     ?{name:'mcp_result_export',arguments:'{"executionId":"fixture"}'}:{name:'workspace_status',arguments:'{}'}};
+   listener({type:'response',requestId:event.requestId,value:{generationId:event.generationId,state:'settled',inputTokens:1,outputTokens:1,result:{content:first?null:'完成',toolCalls:first?[call]:[]}}});
+  }else if(event.type==='tool'){
+   calls.push([event.tool,event.arguments,event.callId]);
+   listener({type:'response',requestId:event.requestId,value:{result:{status:phase?'fixture-ok':'historical-native-marker'}}});
+  }
  }});
- let host=await make(oldFile);try{threadId=(await host.turn({...params,workspace:home,history:[]})).threadId;}finally{await host.close();}
- phase=1;host=await make(resolve('src-tauri/codex-tools.json'));try{assert.equal((await host.turn({...params,workspace:home,history:[]})).threadId,threadId);}finally{await host.close();}
+ let host=await make(oldFile);
+ try{const result=await host.turn(input);assert.equal(result.status,'completed');threadId=result.threadId;}finally{await host.close();}
+ phase=1;host=await make(resolve('src-tauri/codex-tools.json'));
+ try{const result=await host.turn(input);assert.equal(result.status,'completed');assert.equal(result.threadId,threadId);}finally{await host.close();}
+ // Assertions belong outside the model callback. A thrown assertion must
+ // never leave a Core request waiting for its reply.
+ const old=codexRequest(requests[0][0]),current=codexRequest(requests[1][0]),last=codexRequest(requests[1].at(-1));
+ const hasExport=contract=>contract.tools.some(t=>t.function.name==='mcp_result_export');
+ assert(!hasExport(old));
+ assert(hasExport(current),'Resume must install the new callable contract');
+ assert(JSON.stringify(current.messages).includes('historical-native-marker'));
+ assert.deepEqual(calls,[['workspace_status',{},'history-call'],['mcp_result_export',{executionId:'fixture'},'upgraded-call']]);
+ assert(last.messages.some(m=>m.tool_calls?.some(c=>c.id==='upgraded-call'&&c.function.name==='mcp_result_export')));
+ assert(JSON.stringify(last.messages).includes('fixture-ok'));
 });
 
 test('real bundled Codex command hooks enforce native preflight before a filesystem effect',{skip:!process.env.GEOD_CODEX_EXE,timeout:60000},async()=>{

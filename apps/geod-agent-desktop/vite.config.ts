@@ -30,7 +30,7 @@ function cesiumAssets(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [{name:'geod-first-screen',transformIndexHtml:{order:'pre',handler(html){return html.replace('%GEOD_STARTUP_MARKUP%',readFileSync(fileURLToPath(new URL('./src/startup-markup.html',import.meta.url)),'utf8'));}}},react(), tailwindcss(), cesiumAssets()],
+  plugins: [{name:'geod-first-screen',transformIndexHtml:{order:'pre',handler(html){return html.replace('%GEOD_STARTUP_MARKUP%',readFileSync(fileURLToPath(new URL('./src/brand/geod.svg',import.meta.url)),'utf8'));}}},react(), tailwindcss(), cesiumAssets()],
   define: { CESIUM_BASE_URL: JSON.stringify("/cesium/") },
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   server: {

@@ -5,7 +5,7 @@ import { MAX_CONTEXT_CHARS, MAX_CONTEXT_MESSAGES, contextWindowUsage } from "./c
 import type { CodexTokenUsage } from "./codex-client";
 import {useState,useEffect} from 'react';
 import {Button} from './components/motion/button/base';
-import {ContextSettingsDialog,type Spending} from './context-settings';
+import {ContextSettingsDialog,isSpending,type Spending} from './context-settings';
 import {api,desktopAvailable} from './api';
 import {invoke} from '@tauri-apps/api/core';
 
@@ -29,9 +29,22 @@ export function ContextWindow({ usage, compressedBefore, lastInputTokens, codex,
   const [settingsOpen,setSettingsOpen]=useState(false);
   const [spending,setSpending]=useState<Spending|null>(null);
   useEffect(()=>{
-    let current=true;setSpending(null);
-    const load=()=>{if(accountId&&conversationId&&desktopAvailable)void api.runtimeCapabilities().then(c=>c.executionSafety?invoke<Spending>('execution_spending_get',{accountId,conversationId}):null).then(value=>{if(current)setSpending(value);}).catch(()=>{});};
-    const update=(event:Event)=>{const detail=(event as CustomEvent).detail;if(current&&detail?.accountId===accountId&&detail?.conversationId===conversationId)setSpending(detail.spending);};
+    let current=true,revision=0;
+    setSpending(null);
+    const load=()=>{
+      if(!accountId||!conversationId||!desktopAvailable)return;
+      const id=++revision;
+      void api.runtimeCapabilities().then(c=>c.executionSafety?invoke<Spending>('execution_spending_get',{accountId,conversationId}):null)
+        .then(value=>{if(current&&id===revision)setSpending(isSpending(value)?value:null);})
+        .catch(()=>{if(current&&id===revision)setSpending(null);});
+    };
+    const update=(event:Event)=>{
+      const detail=(event as CustomEvent).detail;
+      if(current&&detail?.accountId===accountId&&detail?.conversationId===conversationId){
+        revision++;
+        setSpending(isSpending(detail.spending)?detail.spending:null);
+      }
+    };
     load();window.addEventListener('geod:execution-spending-changed',update);window.addEventListener('geod:context-settings-changed',load);
     return()=>{current=false;window.removeEventListener('geod:execution-spending-changed',update);window.removeEventListener('geod:context-settings-changed',load);};
   },[accountId,conversationId]);

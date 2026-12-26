@@ -12,6 +12,9 @@ pub fn query_boundary(
     tags: &[OsmTag],
     boundary: Option<&geod_core::boundary::BoundaryGeometry>,
 ) -> Result<String> {
+    query_filtered(bounds,tags,&[],None,boundary)
+}
+pub fn query_filtered(bounds:[f64;4],tags:&[OsmTag],required_tags:&[OsmTag],name_contains:Option<&str>,boundary:Option<&geod_core::boundary::BoundaryGeometry>)->Result<String>{
     if let Some(boundary) = boundary {
         boundary
             .clone()
@@ -23,46 +26,50 @@ pub fn query_boundary(
         selectors.push(String::new());
     }
     for tag in tags {
-        if tag.key.is_empty()
-            || tag.key.len() > 128
-            || tag.value.as_ref().is_some_and(|v| v.len() > 256)
-        {
-            return Err(Error::InvalidPlan("Invalid OSM tag selector".into()));
-        }
-        let key = serde_json::to_string(&tag.key)?;
-        selectors.push(match &tag.value {
-            Some(value) if value == "*" => format!("[{key}]"),
-            Some(value) => format!("[{key}={}]", serde_json::to_string(value)?),
-            None => format!("[{key}]"),
-        });
+        selectors.push(tag_selector(tag)?);
     }
+    let mut required=String::new();
+    for tag in required_tags{required.push_str(&tag_selector(tag)?);}
+    if let Some(name)=name_contains{
+        if name.trim().is_empty()||name.len()>256||name.chars().any(char::is_control){return Err(Error::InvalidPlan("OSM nameContains needs a nonempty literal name of at most 256 bytes".into()));}
+        let mut literal=String::new();
+        for c in name.chars(){if ".^$*+?()[]{}|\\".contains(c){literal.push('\\');}literal.push(c);}
+        required.push_str(&format!("[\"name\"~{},i]",serde_json::to_string(&literal)?));
+    }
+    let selectors:Vec<_>=selectors.into_iter().map(|s|format!("{s}{required}")).collect();
     let areas = match boundary {
         Some(boundary) => boundary
             .polygons
             .iter()
             .map(|rings| {
-                // Query a conservative envelope for each island. The native
-                // AreaFilter below performs the exact polygon/hole test on
-                // complete geometry, including lines crossing the boundary.
-                // Repeating a detailed poly string for every tag can exceed
-                // proxy request limits and unnecessarily burden Overpass.
                 let (mut west,mut south,mut east,mut north)=(f64::INFINITY,f64::INFINITY,f64::NEG_INFINITY,f64::NEG_INFINITY);
                 for p in &rings[0] {west=west.min(p[0]);south=south.min(p[1]);east=east.max(p[0]);north=north.max(p[1]);}
                 format!("{south},{west},{north},{east}")
             })
             .collect::<Vec<_>>(),
-        None => vec![format!(
-            "{},{},{},{}",
-            bounds[1], bounds[0], bounds[3], bounds[2]
-        )],
+        None => vec![format!("{},{},{},{}",bounds[1],bounds[0],bounds[3],bounds[2])],
     };
-    Ok(format!(
-        "[out:json][timeout:90];({});out body geom;",
-        selectors
-            .iter()
-            .flat_map(|s| areas.iter().map(move |area| format!("nwr{s}({area});")))
-            .collect::<String>()
-    ))
+    Ok(format!("[out:json][timeout:90];({});out body geom;",selectors.iter().flat_map(|s|areas.iter().map(move|area|format!("nwr{s}({area});"))).collect::<String>()))
+}
+fn tag_selector(tag:&OsmTag)->Result<String>{
+        if tag.key.is_empty()
+            || tag.key.len() > 128
+            || tag.key.chars().any(char::is_control)
+            || tag.value.as_ref().is_some_and(|v| v.len() > 256||v.chars().any(char::is_control))
+        {
+            return Err(Error::InvalidPlan("Invalid OSM tag selector".into()));
+        }
+        let key = serde_json::to_string(&tag.key)?;
+        Ok(match &tag.value {
+            Some(value) if value == "*" => format!("[{key}]"),
+            Some(value) => format!("[{key}={}]", serde_json::to_string(value)?),
+            None => format!("[{key}]"),
+        })
+}
+pub(crate) fn matches_filters(feature:&Value,required:&[OsmTag],name:Option<&str>)->bool{
+    let properties=&feature["properties"];
+    required.iter().all(|tag|properties.get(&tag.key).and_then(Value::as_str).is_some_and(|value|tag.value.as_deref().is_none_or(|wanted|wanted=="*"||wanted==value)))
+        &&name.is_none_or(|wanted|properties["name"].as_str().is_some_and(|value|value.to_lowercase().contains(&wanted.to_lowercase())))
 }
 
 pub struct OsmFeatures {
@@ -314,6 +321,18 @@ fn multipolygon(element: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]fn required_tags_apply_to_every_or_category_and_names_remain_literal(){
+        let categories=[OsmTag{key:"amenity".into(),value:Some("cafe".into())},OsmTag{key:"shop".into(),value:Some("coffee".into())}];
+        let required=[OsmTag{key:"brand".into(),value:Some("A&B".into())}];
+        let q=query_filtered([13.,52.,14.,53.],&categories,&required,Some("A.*(店)"),None).unwrap();
+        assert_eq!(q.matches("[\"brand\"=\"A&B\"]").count(),2);
+        assert!(q.contains(r#"["name"~"A\\.\\*\\(店\\)",i]"#));
+        assert!(matches_filters(&json!({"properties":{"brand":"A&B","name":"a.*(店) East"}}),&required,Some("A.*(店)")));
+        assert!(!matches_filters(&json!({"properties":{"brand":"A&B","name":"AAAA店"}}),&required,Some("A.*(店)")));
+        assert!(!matches_filters(&json!({"properties":{"brand":"Other","name":"A.*(店)"}}),&required,Some("A.*(店)")));
+        assert!(query_filtered([13.,52.,14.,53.],&[],&[],Some(""),None).is_err());
+        assert!(query_filtered([13.,52.,14.,53.],&[],&[OsmTag{key:"x\ny".into(),value:None}],None,None).is_err());
+    }
     #[test]
     fn wildcard_selects_tag_presence_and_literal_values_stay_quoted() {
         let tags=vec![OsmTag{key:"highway".into(),value:Some("*".into())},OsmTag{key:"emergency".into(),value:Some("fire_hydrant".into())}];

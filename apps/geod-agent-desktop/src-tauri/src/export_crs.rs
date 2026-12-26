@@ -6,6 +6,24 @@ use tokio::io::AsyncWriteExt;
 
 pub(crate) struct Projector;
 impl geod_vector::VectorProjector for Projector {
+    fn shapefile<'a>(&'a self,input:&'a Path,directory:&'a Path,target:&'a str,cancel:&'a AtomicBool)
+        ->std::pin::Pin<Box<dyn std::future::Future<Output=geod_vector::Result<Value>>+Send+'a>>{
+        Box::pin(async move{
+            let error=|message:String|geod_vector::Error::InvalidData(message);
+            let script=concat!(include_str!("shapefile_bundle.py"),"\n",include_str!("shapefile_export_worker.py"));
+            let mut command=crate::python_runtime::gis_command(script,&["gis-common","gis-vector"]).map_err(|e|error(e.message))?;
+            let mut child=command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true).spawn().map_err(|_|error("无法启动 Shapefile 交付组件".into()))?;
+            child.stdin.take().ok_or_else(||error("Shapefile 组件不可用".into()))?.write_all(json!({"inputPath":input,"directory":directory,"targetCrs":target}).to_string().as_bytes()).await.map_err(|_|error("Shapefile 组件已退出".into()))?;
+            let output=tokio::select!{
+                result=tokio::time::timeout(Duration::from_secs(7200),child.wait_with_output())=>result.map_err(|_|error("Shapefile 转换超时".into()))?.map_err(|_|error("Shapefile 转换中断".into()))?,
+                _=async{while !cancel.load(Ordering::Relaxed){tokio::time::sleep(Duration::from_millis(100)).await;}}=>return Err(geod_vector::Error::Cancelled),
+            };
+            if !output.status.success()||output.stdout.len()>1024*1024{return Err(error("Shapefile 组件返回无效记录".into()));}
+            let value:Value=serde_json::from_slice(&output.stdout).map_err(|_|error("Shapefile 交付记录不可读".into()))?;
+            if let Some(message)=value["error"].as_str(){return Err(error(message.into()));}
+            if value["outputCrs"]!=target{return Err(error("Shapefile 坐标系与计划不一致".into()));}Ok(value)
+        })
+    }
     fn reproject<'a>(&'a self,path:&'a Path,target:&'a str,cancel:&'a AtomicBool)
         ->std::pin::Pin<Box<dyn std::future::Future<Output=geod_vector::Result<()>>+Send+'a>>{
         Box::pin(async move {

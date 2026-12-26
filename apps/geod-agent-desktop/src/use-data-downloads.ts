@@ -6,15 +6,16 @@ import type { TaskAction } from "./task-queue";
 
 export function useDataDownloads(conversationId?: string) {
   const [tasks, setTasks] = useState<DataDownloadTask[]>([]), [error, setError] = useState("");
+  const [readAt,setReadAt]=useState<number>();
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => setRevision(v => v + 1), []);
-  useEffect(() => { setTasks([]); setError(""); }, [conversationId]);
+  useEffect(() => { setTasks([]); setError("");setReadAt(undefined); }, [conversationId]);
   useEffect(() => {
     if (!conversationId || !desktopAvailable) return;
     let disposed = false, loading = false;
     async function load() {
       if (loading) return; loading = true;
-      try { const rows = await dataDownloads.list(conversationId!); if (!disposed) { setTasks(rows); setError(""); } }
+      try { const rows = await dataDownloads.list(conversationId!); if (!disposed) { setTasks(rows); setError("");setReadAt(Date.now()); } }
       catch (cause) { if (!disposed) setError(errorMessage(cause)); }
       finally { loading = false; }
     }
@@ -38,5 +39,5 @@ export function useDataDownloads(conversationId?: string) {
     }
     dataDownloadChanged(conversationId); if (errors.length) throw new Error(errors.join("；"));
   }
-  return { tasks, error, refresh, action };
+  return { tasks, error, readAt, refresh, action };
 }

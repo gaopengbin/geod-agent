@@ -1,0 +1,238 @@
+/* Orca split pane handles, MIT. See ../LICENSE. */
+.tab-group-split-resize-handle {
+  flex-shrink: 0;
+  position: relative;
+  background: transparent;
+}
+
+.tab-group-split-resize-handle.is-vertical {
+  width: 6px;
+  cursor: col-resize;
+}
+
+.tab-group-split-resize-handle.is-horizontal {
+  height: 6px;
+  cursor: row-resize;
+}
+
+.tab-group-split-resize-handle.is-gutter {
+  z-index: 11;
+}
+
+/* Groups draw no frame: one canvas, painted once behind every group, shows in the strips, the seams and
+   around pane cards (painting it per group would stack a translucent --tab-bar). */
+.tab-group-canvas {
+  background-color: var(--app-canvas);
+}
+.tab-group-split-resize-handle.is-gutter.is-vertical {
+  width: 1px;
+}
+
+.tab-group-split-resize-handle.is-gutter.is-horizontal {
+  height: 1px;
+}
+
+.tab-group-split-resize-handle.is-gutter.is-vertical > .tab-group-split-grab {
+  inset: 0 calc(-1 * var(--divider-grab-reach)) 0 0;
+}
+
+.tab-group-split-resize-handle.is-gutter.is-horizontal > .tab-group-split-grab {
+  inset: calc(-1 * var(--divider-grab-reach)) 0 0 0;
+}
+
+.tab-group-split-grab {
+  position: absolute;
+}
+
+.tab-group-split-resize-handle:not(.is-gutter):hover::after,
+.tab-group-split-resize-handle:not(.is-gutter).is-dragging::after {
+  background: var(--split-divider-hover);
+}
+
+/* Shared drag-handle visual (tab-group thin splits + right side panel):
+   quiet 1px line at rest; on hover/drag/focus-visible, a 10px tinted band and 2px accent line. */
+.panel-drag-handle-band {
+  position: absolute;
+  pointer-events: none;
+  border-radius: 4px;
+  background-color: transparent;
+  transition: background-color 120ms ease;
+}
+
+.panel-drag-handle.is-vertical > .panel-drag-handle-band {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 10px;
+  transform: translateX(-50%);
+}
+
+/* The open right sidebar draws a 1px seam on its panel column's left edge (the container's first child). It uses the
+   section-divider color: --sidebar-border (7% white in dark) disappears against the frame. */
+[data-shell-card] [data-right-sidebar-open] > :first-child {
+  border-left: 1px solid var(--worktree-sidebar-section-divider);
+}
+
+/* The right sidebar handle sits on that 1px left border; center the band on the line. */
+.panel-drag-handle.is-vertical.is-edge-left > .panel-drag-handle-band {
+  left: 0;
+}
+
+.panel-drag-handle.is-horizontal > .panel-drag-handle-band {
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 10px;
+  transform: translateY(-50%);
+}
+
+.panel-drag-handle-band::before {
+  content: '';
+  position: absolute;
+  background-color: var(--split-divider-setting, var(--split-divider));
+  transition:
+    background-color 120ms ease,
+    opacity 120ms ease,
+    width 120ms ease,
+    height 120ms ease;
+}
+
+.panel-drag-handle.is-vertical > .panel-drag-handle-band::before {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+}
+
+.panel-drag-handle.is-horizontal > .panel-drag-handle-band::before {
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  transform: translateY(-50%);
+}
+
+/* Tab group splits show the pre-E′ divider line at rest (the Settings divider color when changed from its default);
+   the right sidebar draws its own 1px border-left. */
+.panel-drag-handle.is-gutter > .panel-drag-handle-band::before {
+  background-color: var(--split-divider-setting, var(--split-divider));
+  opacity: 1;
+}
+
+/* Forced colors reset the seam's themed fill to Canvas, which matches the groups; keep the line visible. */
+@media (forced-colors: active) {
+  .panel-drag-handle.is-gutter > .panel-drag-handle-band::before {
+    forced-color-adjust: none;
+    background-color: CanvasText;
+  }
+}
+
+.panel-drag-handle.is-edge-left > .panel-drag-handle-band::before {
+  opacity: 0;
+}
+
+.panel-drag-handle:hover > .panel-drag-handle-band,
+.panel-drag-handle:focus-visible > .panel-drag-handle-band,
+.panel-drag-handle.is-dragging > .panel-drag-handle-band,
+.panel-drag-handle[data-seam-hover] > .panel-drag-handle-band,
+.panel-drag-handle[data-gutter-hover] > .panel-drag-handle-band {
+  background-color: color-mix(
+    in srgb,
+    var(--split-divider-hover) var(--split-divider-hover-band-mix),
+    transparent
+  );
+}
+
+.panel-drag-handle:hover > .panel-drag-handle-band::before,
+.panel-drag-handle:focus-visible > .panel-drag-handle-band::before,
+.panel-drag-handle.is-dragging > .panel-drag-handle-band::before,
+.panel-drag-handle[data-seam-hover] > .panel-drag-handle-band::before,
+.panel-drag-handle[data-gutter-hover] > .panel-drag-handle-band::before {
+  background-color: color-mix(
+    in srgb,
+    var(--split-divider-hover) var(--split-divider-hover-line-mix),
+    var(--card)
+  );
+  opacity: 1;
+}
+
+.panel-drag-handle.is-vertical:hover > .panel-drag-handle-band::before,
+.panel-drag-handle.is-vertical:focus-visible > .panel-drag-handle-band::before,
+.panel-drag-handle.is-vertical.is-dragging > .panel-drag-handle-band::before,
+.panel-drag-handle.is-vertical[data-seam-hover] > .panel-drag-handle-band::before,
+.panel-drag-handle.is-vertical[data-gutter-hover] > .panel-drag-handle-band::before {
+  width: 2px;
+}
+
+.panel-drag-handle.is-horizontal:hover > .panel-drag-handle-band::before,
+.panel-drag-handle.is-horizontal:focus-visible > .panel-drag-handle-band::before,
+.panel-drag-handle.is-horizontal.is-dragging > .panel-drag-handle-band::before,
+.panel-drag-handle.is-horizontal[data-seam-hover] > .panel-drag-handle-band::before,
+.panel-drag-handle.is-horizontal[data-gutter-hover] > .panel-drag-handle-band::before {
+  height: 2px;
+}
+
+/* Sidebar edges resize without a highlight; only the cursor changes. */
+.panel-drag-handle.is-edge-left > .panel-drag-handle-band,
+.panel-drag-handle.is-edge-left:is(
+    :hover,
+    :focus-visible,
+    .is-dragging,
+    [data-seam-hover],
+    [data-gutter-hover]
+  )
+  > .panel-drag-handle-band {
+  background-color: transparent;
+}
+
+.panel-drag-handle.is-edge-left > .panel-drag-handle-band::before,
+.panel-drag-handle.is-edge-left:is(
+    :hover,
+    :focus-visible,
+    .is-dragging,
+    [data-seam-hover],
+    [data-gutter-hover]
+  )
+  > .panel-drag-handle-band::before {
+  opacity: 0;
+}
+
+/* Keyboard focus on a resize handle (role=separator) shows a 2px line on the seam, sidebar edges included. Muted
+   foreground, not --ring: it keeps 3:1 against the surface in both themes (about 5.5:1 light, 8.5:1 dark). */
+.panel-drag-handle:focus-visible,
+.tab-group-split-resize-handle:focus-visible {
+  outline: none;
+}
+
+.panel-drag-handle:is(.is-vertical, .is-horizontal, .is-edge-left):focus-visible
+  > .panel-drag-handle-band::before {
+  background-color: var(--muted-foreground);
+  opacity: 1;
+}
+
+/* A plain split handle already shows a line at rest; focus outlines the handle instead. */
+.tab-group-split-resize-handle:not(.is-gutter):focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: -1px;
+}
+
+/* Forced colors drop the themed line; keep a system focus outline. */
+@media (forced-colors: active) {
+  .panel-drag-handle:focus-visible,
+  .tab-group-split-resize-handle:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}
+
+/* Crossing a thin seam or card gutter should not flash it; the highlight waits for a resting pointer, but a drag shows it at once. */
+.tab-group-split-resize-handle.is-gutter:hover > .panel-drag-handle-band,
+.tab-group-split-resize-handle.is-gutter:hover > .panel-drag-handle-band::before {
+  transition-delay: var(--divider-hover-delay);
+}
+
+.tab-group-split-resize-handle.is-gutter.is-dragging > .panel-drag-handle-band,
+.tab-group-split-resize-handle.is-gutter.is-dragging > .panel-drag-handle-band::before {
+  /* Dropping the transition also cancels a hover delay still pending from a quick grab. */
+  transition: none;
+}

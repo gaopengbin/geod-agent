@@ -1,4 +1,4 @@
-.permission-dialog.desktop-settings-dialog { display:flex; flex-direction:column; width:min(500px,calc(100vw - 32px)); max-height:calc(100dvh - 48px); }
+.permission-dialog.desktop-settings-dialog { display:flex; flex-direction:column; width:min(768px,calc(100vw - 32px)); height:min(554px,calc(100dvh - 48px)); max-height:calc(100dvh - 48px); }
 .desktop-settings-scroll { min-height:0; overflow-y:auto; padding-right:2px; }
 .desktop-settings-dialog > .dialog-heading,.desktop-settings-dialog > .permission-dialog-actions { flex:none; }
 .desktop-settings-dialog > .permission-dialog-actions { padding-top:14px; margin-top:14px; border-top:1px solid var(--app-line); }
@@ -34,3 +34,20 @@
 .desktop-backup-result code { display:block; margin-top:6px; font-size:11px; color:var(--app-soft-text); overflow-wrap:anywhere; }
 .account-update-badge { margin-left:auto; color:var(--app-blue-text); font-size:11px; }
 @media(prefers-reduced-motion:reduce) { .desktop-settings-switch,.desktop-settings-switch > span { transition:none; } }
+
+.desktop-settings-body { display:grid; grid-template-columns:158px minmax(0,1fr); flex:1; min-height:0; margin-top:16px; border-top:1px solid var(--app-line); }
+.desktop-settings-nav { display:flex; flex-direction:column; gap:2px; min-height:0; padding:14px 14px 0 0; overflow-y:auto; border-right:1px solid var(--app-line); }
+.desktop-settings-nav button { display:flex; text-align:left; align-items:center; gap:9px; border-radius:7px; padding:9px 10px; font-size:13px; color:var(--app-soft-text); line-height:1.35; }
+.desktop-settings-nav svg,.privacy-unknown { flex:none; }
+.desktop-settings-nav button:hover,.desktop-settings-nav button[aria-current] { background:var(--app-hover); color:var(--app-text); }
+.desktop-settings-nav button[aria-current] { font-weight:600; }
+.desktop-settings-body .desktop-settings-scroll { padding:16px 6px 4px 20px; min-width:0; overscroll-behavior:contain; }
+.desktop-settings-body .desktop-settings-section:first-child { margin:0; padding-top:0; border:0; }
+.desktop-settings-body .memory-panel { width:100%; padding:0; min-width:0; }
+.account-privacy small,.privacy-unknown { margin-inline-start:auto; color:var(--app-soft-text); font-size:12px; }
+@media (max-width:660px) {
+  .desktop-settings-body { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
+  .desktop-settings-nav { flex-direction:row; padding:5px 0; border:0; border-bottom:1px solid var(--app-line); overflow:auto; }
+  .desktop-settings-nav button { flex:none; }
+  .desktop-settings-body .desktop-settings-scroll { padding-inline:2px; }
+}

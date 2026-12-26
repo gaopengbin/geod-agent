@@ -1,10 +1,10 @@
 // Versioned GeoD adapters: domain facts live here; the policy engine is generic.
 export const ERROR_CLASSES={
  transient:{codes:['REGISTRY_UNAVAILABLE','CONNECTOR_UNAVAILABLE','RATE_LIMITED','NETWORK_TIMEOUT','NETWORK_ERROR','HTTP_429','HTTP_502','HTTP_503','HTTP_504'],pattern:'(?:_NETWORK_ERROR|_TIMEOUT|_RATE_LIMITED)$',condition:'service cooldown or availability',recovery:'backoff'},
- parameter:{codes:['TOOL_ARGUMENT_INVALID','INVALID_BOUNDARY_SELECTION','INVALID_JOB_ID','MCP_RESULT_EXPORT_INVALID','REPLAN_AFTER_USER_INPUT','CRS_OPTION_CONFLICT'],pattern:'^(?:INVALID_|.*_INVALID$|.*_ARGUMENT)',condition:'corrected arguments or current requirement revision',recovery:'repair'},
+ parameter:{codes:['TOOL_ARGUMENT_INVALID','INVALID_BOUNDARY_SELECTION','INVALID_JOB_ID','MCP_RESULT_EXPORT_INVALID','REPLAN_AFTER_USER_INPUT','CRS_OPTION_CONFLICT','VECTOR_PRESET_CONFLICT','VECTOR_DATASET_REQUIRED','VECTOR_FILTER_UNSUPPORTED'],pattern:'^(?:INVALID_|.*_INVALID$|.*_ARGUMENT)',condition:'corrected arguments or current requirement revision',recovery:'repair'},
  requirements:{codes:['OUTPUT_CRS_FORMAT_CONFLICT'],condition:'resolved output conditions and an explicit human change; enforced by the durable planning gate',recovery:'ask-user'},
  permission:{codes:['APPROVAL_REQUIRED','USER_INPUT_REQUIRED','GIS_WRITE_REQUIRED','WORKSPACE_WRITE_REQUIRED','PERMISSION_DENIED'],pattern:'(?:_APPROVAL_REQUIRED|_PERMISSION_DENIED|_WRITE_REQUIRED)$',condition:'native approval or workspace permission revision',recovery:'wait'},
- authentication:{codes:['AUTH_REQUIRED','LOGIN_REQUIRED','ACCOUNT_CHANGED','MCP_AUTH_REQUIRED','SOURCE_CREDENTIAL_REQUIRED','SOURCE_CREDENTIAL_UNAVAILABLE','SOURCE_CREDENTIAL_STORE'],pattern:'(?:_AUTH_REQUIRED|_LOGIN_REQUIRED)$',condition:'native authentication revision',recovery:'wait'},
+ authentication:{codes:['AUTH_REQUIRED','LOGIN_REQUIRED','ACCOUNT_CHANGED','MCP_AUTH_REQUIRED','SOURCE_CREDENTIAL_REQUIRED','SOURCE_CREDENTIAL_UNAVAILABLE','SOURCE_CREDENTIAL_STORE','DATA_CREDENTIAL_REQUIRED','POI_CREDENTIAL_REQUIRED','POI_AUTH_REJECTED'],pattern:'(?:_AUTH_REQUIRED|_LOGIN_REQUIRED)$',condition:'native authentication revision',recovery:'wait'},
  environment:{codes:['BACKGROUND_START','BACKGROUND_OFFLINE','BACKGROUND_STOPPED','BACKGROUND_VERSION','BACKGROUND_CREDENTIAL','BACKGROUND_AUTH','TASK_STATE_UNAVAILABLE'],condition:'native background availability revision',recovery:'wait-for-runtime'},
  capability:{codes:['TOOL_NOT_ALLOWED','TOOL_NOT_FOUND','SOURCE_TOOL_NOT_FOUND','IMAGE_UNSUPPORTED','MODEL_IMAGE_UNSUPPORTED','TOOL_SCHEMA_UNSUPPORTED','MCP_CANDIDATE_NOT_FOUND'],pattern:'(?:_UNSUPPORTED|_TOOL_NOT_FOUND)$',condition:'current capability or discovered contract revision',recovery:'discover-or-fallback'},
  unknownOutcome:{codes:['MCP_RESULT_UNKNOWN','OPERATION_RESULT_UNKNOWN','JOB_START_UNKNOWN','COMMAND_RESULT_UNKNOWN'],pattern:'(?:_RESULT_UNKNOWN|_OUTCOME_UNKNOWN)$',condition:'native operation reconciliation',recovery:'reconcile'},
@@ -13,6 +13,8 @@ export const ERROR_CLASSES={
 };
 const tools={};
 const group=(names,spec)=>{for(const name of names.split(' '))tools[name]={purpose:name,...spec};};
+group('data_sources_list data_source_resolve data_regions_list data_region_resolve data_region_match',{effect:'read',purpose:'vector-source-discovery'});
+group('data_local_inspect',{effect:'read',purpose:'local-vector-schema'});
 group('imagery_tasks_list',{effect:'read'});
 group('imagery_tasks_cleanup data_download_cleanup',{effect:'external'});
 group('attachment_list attachment_read sql_connections_list sql_objects_search sql_query data_input_read data_connections_list data_layer_inspect workspace_status workspace_boundaries_list workspace_gis_files_list sources_list plans_get jobs_list jobs_get jobs_events artifacts_inspect extensions_list workspace_skills_list skill_catalog_search skill_source_inspect skill_read mcp_result_read agent_tasks_list agent_tasks_get agent_tasks_read_file data_download_list data_download_get data_download_inspect data_schedules_list cache_inventory cache_verify cache_maintenance_status tiles3d_connections_list tiles3d_connection_test schedules_list boundaries_list',{effect:'read'});

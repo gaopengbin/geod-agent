@@ -1,0 +1,63 @@
+/* Size each page from its own pane. In a split, viewport media queries
+   cannot tell a full desktop tab from a narrow inspector. */
+.orca-workspace :is(.source-page,.schedules-page,.ai-channels-page) {
+  --page-gutter: clamp(14px,3.2cqi,36px);
+  --page-measure: 960px;
+}
+.orca-workspace .source-page { --page-measure: 1080px; }
+.orca-workspace .source-page.is-editing { --page-measure: 720px; }
+.orca-workspace .schedules-page:has(.schedules-create) { --page-measure: 680px; }
+.orca-workspace .ai-channels-page:has(.ai-channel-form) { --page-measure: 760px; }
+.orca-workspace .schedules-page:has(.schedules-page-body.has-details):not(:has(.schedules-create)),
+.orca-workspace .source-page.has-details { --page-measure: 100cqi; }
+.orca-workspace :is(.source-page-head,.ai-channels-page-head,.schedules-page-head,.schedules-page-toolbar) {
+  padding-inline: max(var(--page-gutter),calc((100cqi - var(--page-measure)) / 2));
+  gap: 8px 12px; flex-wrap: wrap; min-width: 0;
+}
+.orca-workspace :is(.source-page-head,.ai-channels-page-head,.schedules-page-head) {
+  padding-block: 17px 14px; border-bottom: 1px solid var(--app-line);
+}
+.orca-workspace :is(.source-page-head,.ai-channels-page-head,.schedules-page-head) h1 {
+  font-size: 20px; font-weight: 600; line-height: 1.5; letter-spacing: -.025em;
+}
+.orca-workspace :is(.source-page,.schedules-page,.ai-channels-page) :is(.source-page-body,.schedules-page-body,.ai-channels-body) {
+  width: 100%; box-sizing: border-box; margin-inline: auto; padding-inline: var(--page-gutter);
+  max-width: calc(var(--page-measure) + 2 * var(--page-gutter)); padding-block: 18px 22px;
+}
+.orca-workspace .schedules-page:has(.schedules-page-toolbar) .schedules-page-head { border: 0; }
+.orca-workspace .schedules-page-body:not(.has-details) { grid-template-columns: minmax(0,1fr); }
+.orca-workspace .source-page.is-editing .source-page-body { padding-top: 8px; }
+.orca-workspace .source-page-head p,.orca-workspace .ai-channel-form-heading p { font-size: 13px; }
+.orca-workspace .ai-channel-enabled { justify-content: space-between; min-height: 32px; cursor: pointer; }
+.orca-workspace .ai-model-advanced summary {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 2px 6px;
+  cursor: pointer; list-style: none; border-radius: 5px; min-height: 30px; font-weight: 500;
+}
+.orca-workspace .ai-model-advanced summary::before {
+  content: ''; width: 6px; height: 6px; margin-inline: 2px 4px;
+  border: solid currentColor; border-width: 1.5px 1.5px 0 0; transform: rotate(45deg);
+}
+.orca-workspace .ai-model-advanced[open] summary::before { transform: rotate(135deg); }
+.orca-workspace .ai-model-advanced summary span { margin-left: 6px; font-weight: 400; }
+:root :is(.source-form,.ai-channel-form,.schedules-create) :is(.field input,.select-trigger,input[type=text],textarea) {
+  font-size: 13px; min-width: 0; border-radius: 8px;
+}
+:root :is(.source-form,.ai-channel-form,.schedules-create) :is(.field input,.select-trigger) { height: 36px; min-height: 36px; }
+.orca-workspace :is(.ai-channel-form-heading h2,.schedules-create h2) { font-size: 16px; font-weight: 600; }
+.orca-workspace .ai-channel-form-heading { flex-wrap: wrap; gap: 6px; }
+.orca-workspace .schedules-page .schedule-save { border-top: 1px solid var(--app-line); padding-block: 11px; }
+.orca-workspace :is(.source-form-fields,.schedule-form,.ai-channel-form) :is(input,textarea,button) {
+  scroll-margin-block: 8px 82px;
+}
+@container (max-width: 640px) {
+  .orca-workspace :is(.source-page-head,.ai-channels-page-head,.schedules-page-head) { padding-block: 10px; }
+  .orca-workspace :is(.source-page-head,.ai-channels-page-head,.schedules-page-head) h1 { font-size: 17px; }
+  .orca-workspace .ai-channels-page-head > div:last-child { flex-wrap: wrap; flex-shrink: 1; }
+  .orca-workspace .schedules-page .schedules-create .schedule-form { grid-template-columns: minmax(0,1fr); }
+  .orca-workspace .schedules-create-conversation { gap: 8px; flex-wrap: wrap; }
+}
+@container (max-width: 460px) {
+  .orca-workspace .ai-channel-fields,.orca-workspace .source-form .form-grid { grid-template-columns: minmax(0,1fr); }
+  .orca-workspace .source-editor-head-inner { gap: 6px; }
+  .orca-workspace .schedules-create-conversation .schedules-conversation-select { width: 100%; }
+}

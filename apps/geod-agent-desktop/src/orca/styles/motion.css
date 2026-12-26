@@ -1,0 +1,31 @@
+/* Motion belongs to the active step, never the editor or a map container. */
+.orca-shell .geo-tab, .geo-rail [data-app-rail-item],
+.orca-shell .conversation-item, .dock-menu [role=menuitem],
+.orca-shell .agent-work-records-trigger, .geo-chat-shortcuts button {
+  transition: background-color 115ms ease, color 115ms ease;
+}
+@media (hover:hover) and (pointer:fine) {
+  .agent-work-entry .agent-message-actions { opacity:0; transition:opacity 110ms ease; }
+  .agent-work-entry:is(:hover,:focus-within) .agent-message-actions,
+  .agent-work-entry .agent-message-actions:has([data-state=open]) { opacity:1; }
+}
+@keyframes geo-surface-in { from { opacity:.25; translate:0 3px } to { opacity:1; translate:0 0 } }
+@keyframes geo-fade-in { from { opacity:.35 } to { opacity:1 } }
+@media (prefers-reduced-motion:no-preference) {
+  .dock-menu[data-state=open], .dock-palette[data-state=open] { animation: geo-surface-in 130ms ease-out; }
+  .orca-workspace .agent-start-heading,.agent-live-status,.agent-turn-outcome,.agent-turn-stopped,
+  .agent-current-note, .agent-confirmation-items > :not(:empty),.map-health { animation:geo-fade-in 150ms ease-out; }
+}
+:root[data-app-hidden] *, :root[data-app-hidden] *::before, :root[data-app-hidden] *::after,
+[data-geo-pane][aria-hidden=true] *, [data-geo-pane][aria-hidden=true] *::before,
+[data-geo-pane][aria-hidden=true] *::after, .agent-live-status[data-away] .agent-activity-shimmer {
+  animation-play-state:paused !important;
+}
+.orca-workspace [data-waiting=true] .agent-work-content::after { animation:none; }
+@media (prefers-reduced-motion:reduce) {
+  .orca-shell *, .orca-shell *::before, .orca-shell *::after, [role=dialog] *, .dock-menu,
+  .dock-palette, .login-screen *, .read-skeleton *, .agent-activity-shimmer {
+    animation:none !important; transition-duration:0s !important; scroll-behavior:auto !important;
+  }
+  .agent-activity-shimmer { color:var(--app-soft-text); background:none; }
+}

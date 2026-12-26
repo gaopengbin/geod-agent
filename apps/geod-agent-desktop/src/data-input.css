@@ -1,3 +1,4 @@
+.dialog-backdrop.data-input-backdrop { z-index: 89; }
 .data-input-dialog { position: fixed; z-index: 90; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(520px, calc(100vw - 32px)); max-height: min(740px, calc(100dvh - 48px)); display: flex; flex-direction: column; background: var(--background); color: var(--foreground); border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 18px 64px #0003; }
 .data-input-heading { padding: 20px 22px 14px; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .data-input-heading h2 { font-size: 16px; font-weight: 600; margin: 0 0 6px; }
@@ -36,3 +37,14 @@
 .data-input-auth-summary { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 4px; font-size: 13px; overflow-wrap: anywhere; }
 .data-input-auth-summary span { color: var(--text-muted); font-size: 12px; }
 .data-input-auth-summary + label { grid-column: 1 / -1; }
+.data-input-tabs {flex-wrap:wrap}
+.data-input-tabs button {padding:6px 10px;height:32px;font-size:13px}
+.data-input-body>* {flex-shrink:0}
+.data-input-body .data-input-layers button {max-width:100%;white-space:normal;text-align:left}
+.data-input-footer {flex:none;gap:6px;border-top:1px solid var(--app-line);padding:10px 22px 14px;flex-wrap:wrap}
+.range-summary {display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:10px 0;border-block:1px solid var(--app-line);font-size:12px;color:var(--app-soft-text);line-height:1.7}
+.range-summary strong {color:var(--app-text);font-weight:550;font-size:13px}
+.range-summary>div {flex:1 0 min(180px,100%);overflow-wrap:anywhere}
+.range-summary svg {width:130px;border-radius:8px;background:var(--app-subtle);color:var(--app-blue);fill:currentColor;fill-opacity:0.13;stroke:currentColor;stroke-width:1.4}
+.range-coordinates {font-variant-numeric:tabular-nums}
+@media(max-width:500px){.data-input-tabs{padding-inline:14px;gap:2px}.data-input-tabs button {padding:4px 7px;font-size:12px}}

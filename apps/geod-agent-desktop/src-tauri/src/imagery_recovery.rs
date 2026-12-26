@@ -89,18 +89,45 @@ pub(crate) fn bind_created_plan(state: &AppState, owner: &str, conversation_id: 
     Ok(())
 }
 
+// The first auto-created chat can use the default directory without a
+// workspace preference file. An existing native owner row is sufficient to
+// *verify* that plan, never to claim an unowned plan from the fallback path.
+fn verify_default_plans(
+    state: &AppState, owner: &str, conversation: &str, directory: &Path, ids: &[String],
+) -> Result<ClaimReport, AppError> {
+    let directory = directory.canonicalize().map_err(storage)?;
+    let conn = db(state)?;
+    let store = open_store(state)?;
+    let mut bound = Vec::new();
+    for id in ids {
+        if bound.contains(id) { continue; }
+        let owned = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM imagery_plan_owners WHERE plan_id=?1 AND owner_id=?2 AND conversation_id=?3 AND workspace=?4)",
+            params![id, owner, conversation, directory.to_string_lossy().as_ref()],
+            |r| r.get::<_, bool>(0),
+        ).map_err(storage)?;
+        if !owned {
+            return Err(workspace_error("WORKSPACE_NOT_BOUND", "请先恢复此历史会话保存的工作区，再迁移任务归属"));
+        }
+        let plan = store.get_plan(id)?.ok_or_else(||workspace_error("PLAN_NOT_FOUND", "未找到此会话原有的计划"))?;
+        plan_workspace(&plan, &directory)?;
+        bound.push(id.clone());
+    }
+    Ok(ClaimReport {bound, rejected: Vec::new()})
+}
+
 #[tauri::command]
 pub fn imagery_plans_claim(app: AppHandle, state: State<'_, AppState>, services: State<'_, services::ServiceState>, conversation_id: String, plan_ids: Vec<String>) -> Result<ClaimReport, AppError> {
     // A new conversation has no historical plans to migrate or workspace to recover.
     if plan_ids.is_empty() { return Ok(ClaimReport{bound:Vec::new(),rejected:Vec::new()}); }
     if plan_ids.len()>1000 { return Err(workspace_error("INVALID_SPEC", "每次最多迁移 1000 项计划")); }
-    // A migration must originate from a saved account-scoped workspace, never
-    // from the fallback directory shared by as-yet-unbound conversations.
-    if !workspace_file(&state,&services,&conversation_id)?.is_file() {
-        return Err(workspace_error("WORKSPACE_NOT_BOUND", "请先恢复此历史会话保存的工作区，再迁移任务归属"));
-    }
+    let has_binding = workspace_file(&state,&services,&conversation_id)?.is_file();
     let workspace = read_workspace(&app,&state,&services,&conversation_id)?;
     let owner = services::current_user_id(&services).map_err(|e|workspace_error(e.code,e.message))?;
+    if !has_binding {
+        // No migration, binding or permission change in this path.
+        return verify_default_plans(&state,&owner,&conversation_id,Path::new(&workspace.directory),&plan_ids);
+    }
     let mut result=ClaimReport{bound:Vec::new(),rejected:Vec::new()};
     for id in plan_ids {
         if result.bound.contains(&id) || result.rejected.iter().any(|e|e.plan_id==id) { continue; }
@@ -248,6 +275,30 @@ mod tests {
         assert_eq!(open_store(&state).unwrap().get_plan(&old.plan_id).unwrap(),Some(old));
         assert_eq!(fs::read(dir.path().join("original/sentinel")).unwrap(),b"original bytes");
     }
+    #[test]
+    fn default_chat_verifies_existing_plans_but_cannot_migrate_or_reassign() {
+        let (dir, state, _, old, _) = fixture();
+        let other = tempfile::tempdir().unwrap();
+        let id = old.plan_id;
+        let check = |owner, conversation, path, ids: &[String]| {
+            verify_default_plans(&state, owner, conversation, path, ids)
+        };
+        let report = check("owner-a", "conversation-a", dir.path(), &[id.clone(),id.clone()]).unwrap();
+        assert_eq!(report.bound, vec![id.clone()]);
+        assert!(report.rejected.is_empty());
+        for (owner, conversation, path) in [
+            ("owner-b", "conversation-a", dir.path()),
+            ("owner-a", "conversation-b", dir.path()),
+            ("owner-a", "conversation-a", other.path()),
+        ] {
+            assert_eq!(check(owner,conversation,path,std::slice::from_ref(&id)).err().unwrap().code,"WORKSPACE_NOT_BOUND");
+        }
+        let conn = db(&state).unwrap();
+        conn.execute("DELETE FROM imagery_plan_owners WHERE plan_id=?1",[&id]).unwrap();
+        assert_eq!(check("owner-a","conversation-a",dir.path(),&[id]).err().unwrap().code,"WORKSPACE_NOT_BOUND");
+        assert_eq!(conn.query_row("SELECT COUNT(*) FROM imagery_plan_owners",[],|r|r.get::<_,usize>(0)).unwrap(),0);
+    }
+
     #[test] fn ownership_cannot_be_reassigned_across_account_conversation_or_workspace() {
         let (dir,state,workspace,old,job)=fixture();
         assert_eq!(bind_created_plan(&state,"owner-b","conversation-a",dir.path(),&old.plan_id).unwrap_err().code,"PLAN_NOT_OWNED");

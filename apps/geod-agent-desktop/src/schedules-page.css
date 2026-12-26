@@ -58,3 +58,16 @@
   .schedules-create-conversation { flex-direction: column; align-items: flex-start; gap: 8px; }
   .schedules-page .schedules-create-conversation .schedules-conversation-select { width: 100%; }
 }
+.schedules-page .schedules-page-head {padding:12px 22px;align-items:center}
+.schedules-page .schedules-page-head h1{font-size:17px}
+.schedules-page .schedules-page-body {padding:16px 22px 28px;gap:12px}
+.schedules-page .schedules-create {margin:auto;width:min(100%,680px);background:transparent;padding:0;border:0}
+.schedules-page .schedules-create .schedule-form {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.schedules-create .schedule-form>:is(label:nth-child(1),label:nth-child(2),p,.schedule-save){grid-column:1 / -1}
+.schedules-page .schedules-create .schedule-form textarea {min-height:80px;max-height:26vh}
+.schedules-create .schedule-form .select-trigger {align-self:end;height:38px;width:100%}
+.ai-schedule-section .schedule-save,.schedules-offline{display:flex;align-items:center;gap:6px;justify-content:space-between;flex-wrap:wrap;line-height:1.6;font-size:12px}
+.schedule-form .schedule-save{padding:10px 0;color:var(--app-soft-text);border-top:1px solid var(--app-line)}
+.schedules-create .schedule-save{position:sticky;bottom:0;background:var(--app-surface);z-index:2}
+.schedules-offline {grid-column:1 / -1; padding:6px 12px;background:var(--app-subtle);border-radius:8px}
+@media(max-width:690px){.schedules-page .schedules-create .schedule-form{grid-template-columns:minmax(0,1fr)}}

@@ -34,7 +34,7 @@ try {
     };
   });
   await page.getByRole('textbox', { name: '发送给 GeoD Agent', exact: true }).fill(input);
-  await page.evaluate(() => document.querySelector('textarea').closest('form').requestSubmit());
+  await page.evaluate(() => document.querySelector('[data-native-chat-prompt-editor]').closest('form').requestSubmit());
   const started = Date.now(); let audit;
   while (Date.now() - started < 240000) {
     audit = await page.evaluate(() => {

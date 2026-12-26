@@ -83,7 +83,10 @@ async fn projected_case(target: &str) {
     assert_eq!(analysis.len(),2);
     assert!(analysis.iter().all(|a|a.crs==target && a.geo_transform.is_some() && a.crs_definition.is_some()));
     assert!(manifest.assets.iter().any(|a|a.path.ends_with(".pgw") && a.crs==target));
-    assert!(store.events_after(&job.job_id,0,100).unwrap().iter().any(|e|e.processing_stage.as_deref()==Some("reprojecting")));
+    let events = store.events_after(&job.job_id, 0, 100).unwrap();
+    let phases: Vec<_> = events.iter().filter_map(|event| event.processing_stage.as_deref()).collect();
+    assert!(phases.windows(2).any(|pair| pair == ["assembling", "reprojecting"]));
+    assert_eq!(phases.last(), Some(&"writing"));
     assert!(store.inspect_job_artifact(&job.job_id).is_ok());
     // Startup recovery verifies the real converted grid, without running Python again.
     rusqlite::Connection::open(&database).unwrap().execute("UPDATE jobs SET state='verifying' WHERE job_id=?1",[&job.job_id]).unwrap();

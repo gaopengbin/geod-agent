@@ -1,3 +1,8 @@
+import { useLayoutEffect as useDockLayoutEffect } from "react";
+import { useDock, GeoPane } from "./orca/dock-context";
+import { threadTab } from "./orca/thread-strip";
+import { NavigationRail, SidebarFooter, WorkspaceHeading } from "./orca/workbench";
+import type { DockTab } from "./orca/dock-model";
 import { getLocale, t, localize, replyLanguageInstruction } from "./i18n";
 import {continueTaskContext} from './continue-task';
 import {inheritedImageryCrs,resolvedRevisionQuestions,revisionCrsForQuestions} from './imagery-revision';
@@ -11,11 +16,11 @@ import { ConversationSessions, conversationSessionSeed } from "./conversation-se
 import { useConversationState } from "./use-conversation-session";
 import { motion, useReducedMotion } from "motion/react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { Bot, ChevronDown, CircleAlert, Clock3, DotsThree, File, Folder, FolderOpen, FolderPlus, GitBranch, MapTrifold, NewChat, PencilSimple, Plus, PuzzlePiece, Search, ShieldAlert, ShieldCheck, Trash, X } from "./icons";
+import { Bot, ChevronDown, CircleAlert, DotsThree, File, Folder, FolderOpen, MapTrifold, PencilSimple, Plus, ShieldAlert, ShieldCheck, Trash, X } from "./icons";
 import { open, save as saveFileDialog } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
 import { ConversationRow, ConversationHistory, ConversationEditor, type ConversationAction } from "./conversation-manager";
-import { orderedConversations, exportConversation, importConversation, canReuseEmptyConversation } from "./conversation-history";
+import { conversationTitle as displayTitle, conversationActivity, orderedConversations, exportConversation, importConversation, canReuseEmptyConversation } from "./conversation-history";
 import { Button } from "@/components/motion/button/base";
 import { UiTooltip } from "./ui-tooltip";
 import { PromptInput } from "@/components/agents/prompt-input";
@@ -23,9 +28,11 @@ import { MorphPopover, MorphPopoverContent, MorphPopoverTrigger } from "@/compon
 import { ContextWindow } from "./context-window";
 import { MessageQueue } from "./message-queue";
 import { inactiveInterrupt, queuedRequestId,queueLocked,editQueuedInput,receiptQueuedInputs,readyQueuedInput } from "./queued-inputs";
-import { AccountMenu } from "./account-menu";
+import { useAccountQuota, AccountMenu } from "./account-menu";
 import type { GeoDAuth } from "./geod-auth";
 import { useAIModels, modelValue,availableAIChannels,SPONSORED_CHANNELS_VISIBLE } from "./ai-channels";
+import {ModelMigrationNotice} from './model-migration-notice';
+import {vectorSourcePrompt}from './vector-source-catalog';
 import { useDownloadTelemetry } from "./use-download-telemetry";
 import {DownloadConsentNotice}from './download-consent-notice';
 import { useActivityTelemetry } from "./use-activity-telemetry";
@@ -54,7 +61,9 @@ import { backgroundCommandTools, executeBackgroundCommandTool, BACKGROUND_COMMAN
 import { memoryTools, executeMemoryTool, MEMORY_ID } from "./agent-memory";
 import {agentTaskTools,executeAgentTaskTool,AGENT_TASK_ID} from "./agent-task-tools";
 import { discoverExtensions } from "./extension-discovery";
-import { boundedContext, contextWindowUsage } from "./conversation-context";
+import type { LocalAction } from "./orca/native-chat/composer/slash-commands";
+import type { PromptModel } from "./components/agents/prompt-input";
+import { boundedContext, compactEarlierTurns, contextWindowUsage, MAX_CONTEXT_CHARS } from "./conversation-context";
 import { SOURCE_CREATOR_ID, skillDiscoveryText } from "./builtin-skills";
 import { displayPath } from "./path-display";
 import { runCodexTurn, type CodexEvent, type CodexTokenUsage } from "./codex-client";
@@ -68,7 +77,7 @@ import {resolveMcpTarget,prepareMcpConnection} from './mcp-connection';
 import {repairSavedMcpHistory,knownSavedMcpAddress} from './mcp-history-repair';
 import {turnOutcomeMessage,outputFailureCode,modelResponseIssue,orphanedReasoningTurn,recoverTurnOutcome} from './turn-outcome';
 import {terminalTaskFeedback,needsTerminalFeedback} from './task-feedback';
-import {prepareCodexConversation,conversationBusyFailure,confirmedCreditRejection,inspectCodexCheckpoint} from './codex-recovery';
+import {prepareCodexConversation,conversationBusyFailure,confirmedCreditRejection,inspectCodexCheckpoint,transportRecovery,failedBeforeModel} from './codex-recovery';
 import { McpRequestQueue } from "./mcp-request-queue";
 import { backgroundHandoff, backgroundRunning, backgroundStateLabels, type BackgroundSnapshot } from "./background-jobs";
 import { jobExecutionState, jobStatusFacts } from "./job-runtime";
@@ -93,6 +102,9 @@ import {DocumentAttachments,documentFiles,documentAccept,documentContext} from "
 import {DocumentPasswordDialog,type DocumentPasswordRequest} from "./document-password-dialog";
 import {AudioSetupDialog,AudioTranscriptDialog,audioAccept,audioFiles} from "./audio-attachments";
 import {AudioLines,Loader2,Settings} from "./icons";
+import { NativeChatViewTabContext } from "./orca/native-chat/pane/ownership/native-chat-view-memory";
+import * as WorkspaceMenu from "@radix-ui/react-dropdown-menu";
+import { Globe2, MapPinned, FolderInput, Image as ImageIcon } from "lucide-react";
 import {SqlConnectionDialog} from "./sql-connections";
 import type {SqlConnectionDraft,SqlConnectionResult} from "./api";
 import type {ImageAttachment,DocumentAttachment} from "./api";
@@ -122,7 +134,7 @@ function restoreChats(store: Pick<Storage, "getItem" | "setItem">): SavedChat[] 
   } catch { /* An invalid account index starts a new conversation. */ }
   return restorePendingChats(store, [{ conversationId: crypto.randomUUID(), messages: [], display: [], updatedAt: new Date().toISOString() }]);
 }
-function chatTitle(chat: SavedChat) { return chat.title||chat.display.find(item => item.role === "user")?.content.slice(0, 34) || t("新对话"); }
+function chatTitle(chat: SavedChat) { return displayTitle(chat,t("新对话")); }
 function chatTime(chat: SavedChat, now: number) {
   const time = chat.updatedAt ? Date.parse(chat.updatedAt) : NaN;
   if (!Number.isFinite(time)) return "";
@@ -142,43 +154,168 @@ function modelUserText(value: string, boundary: BoundaryImport | null) {
   return language + (boundary ? `${text}\n[本机当前选择范围：${boundary.name}；boundaryId: ${boundary.boundaryId ?? "未保存"}。WGS84 范围：${boundary.bounds.join(", ")}；共 ${boundary.polygonCount} 个面。仅当此范围符合当前请求时使用。boundaries_list 可读取其他已保存范围，多地区可合并或拆分规划；几何由本机处理，GeoTIFF 边界外透明。请先读取已配置图源。]` : text);
 }
 function stringArg(value: unknown) { return typeof value === "string" && value.length > 0 && value.length <= 100 ? value : null; }
-export type AgentMainView = "conversation" | "extensions" | "sources" | "models" | "schedules";
-export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledgerJobs, conversationTasks, onTaskGroupSelect, onWorkspaceChange, onConversationChange, registeredSource, onPlanned, onOpenSources, onOpenNetwork, onOpenCache, onToggleTheme, onEmptyConversationChange, mainView, onMainViewChange, theme, onSelectConversation, selectedJob, onJobStarted, onOpenJob }: { auth: GeoDAuth; onAccountChange: (id: string | null) => void; onBackgroundSnapshots: (snapshots: Record<string, BackgroundSnapshot>) => void; ledgerJobs: Job[]; conversationTasks: QueueTask[]; onTaskGroupSelect: (planIds: string[]) => void; onWorkspaceChange?: (state: { conversationId: string; permission: WorkspaceSettings["permission"] | null }) => void; onConversationChange: (conversationId: string) => void; registeredSource: { eventId: string; conversationId: string; sourceId: string; displayName: string } | null; onPlanned: (plan: StoredPlan, originConversationId: string) => void; onOpenSources: (draft?: SourceRegistrationDraft, originConversationId?: string) => void; onOpenNetwork: () => void; onOpenCache: () => void; onToggleTheme: () => void; onEmptyConversationChange: (empty: boolean) => void; mainView: AgentMainView; onMainViewChange: (view: AgentMainView) => void; theme: "light" | "dark"; onSelectConversation: (planIds: string[], conversationId: string) => void; selectedJob: Job | null; onJobStarted: (job: Job, originConversationId: string) => void; onOpenJob?: (job: Job) => void }) {
-  const reduceMotion = useReducedMotion();
+export type AgentMainView = DockTab;
+/** Account services and the chat index have a single writer. Each editor
+ * below owns its own ConversationSession, local refs and async callbacks. */
+export function useAgentHub(auth:GeoDAuth,ledgerJobs:Job[]) {
+  const { status }=auth
+  const [error,setError]=useState("")
   const [accountId, setAccountId] = useState<string | null>(null);
-  useEffect(() => onAccountChange(accountId), [accountId, onAccountChange]);
   const [backgroundNotice, setBackgroundNotice] = useState<BackgroundSnapshot | null>(null);
-  const [chatRecords, setChatRecords] = useState<SavedChat[]>([]);
-  const chatRecordsRef=useRef(chatRecords);chatRecordsRef.current=chatRecords;
+  const [chatRecords,setIndex]=useState<SavedChat[]>([])
+  const chatRecordsRef=useRef(chatRecords)
+  const identity=useRef<string|null>(null)
+  const selectedRef=useRef("")
+  function replaceIndex(next:SavedChat[]) {
+    chatRecordsRef.current=next
+    setIndex(next)
+  }
+  // Synchronous read-modify-write: one pane may finish a turn while the other
+  // queues an input or creates a tab in the very same React batch.
+  function setChatRecords(update:SavedChat[]|((prev:SavedChat[])=>SavedChat[])) {
+    if (!accountId || identity.current!==accountId) return
+    const current=chatRecordsRef.current
+    const next=typeof update==="function"?update(current):update
+    if(next===current)return
+    replaceIndex(next)
+    accountChatStore(localStateStore,accountId).setItem(CHAT_LIST_KEY,JSON.stringify(next))
+  }
   const [historyOpen,setHistoryOpen]=useState(false);
   const [conversationEditor,setConversationEditor]=useState<{chat:SavedChat;mode:"rename"|"delete"}|null>(null);
   const [visibleConversations,setVisibleConversations]=useState<Record<string,number>>({});
   const [conversationId, setConversationId] = useState("");
   const sessions = useRef(new ConversationSessions()).current;
   const sessionRevision = useSyncExternalStore(sessions.subscribe,sessions.getRevision,sessions.getRevision);
-  const session = sessions.get(accountId ?? "",conversationId,()=>conversationSessionSeed(
-    chatRecords.find(chat=>chat.conversationId===conversationId),
-    accountId?readPending(accountChatStore(localStateStore,accountId))?.[conversationId]:undefined));
+  function selectOwner(id:string) {
+    if(identity.current===accountId && chatRecordsRef.current.some(c=>c.conversationId===id && !c.archived)){
+      selectedRef.current=id
+      setConversationId(id)
+    }
+  }
   const runningIds = sessions.running(accountId??"").map(session=>session.conversationId);
-  const aiModels = useAIModels(accountId, conversationId, chatRecords.some(c => c.conversationId === conversationId && c.messages.length > 0));
-  const activeConversationRef = useRef({conversationId,accountId,mainView});
-  activeConversationRef.current = {conversationId,accountId,mainView};
-  const presentations = usePlanPresentations(accountId, conversationId);
-  useEffect(() => { onConversationChange(conversationId); }, [conversationId, onConversationChange]);
-  const [messages, setMessages] = useConversationState<AgentMessage[]>(session,"messages",[]);
-  const [display, setDisplay] = useConversationState<DisplayMessage[]>(session,"display",[]);
   const accountPlanIds = new Set(chatRecords.flatMap(chatPlanIds));
-  const backgroundIds = [...ledgerJobs.filter(job => accountPlanIds.has(job.planId)).map(job => job.jobId), ...chatRecords.flatMap(chat => chat.display.flatMap(item => item.backgroundJob ? [item.backgroundJob.jobId] : [])), ...display.flatMap(item => item.backgroundJob ? [item.backgroundJob.jobId] : [])];
+  const backgroundIds = [...ledgerJobs.filter(job => accountPlanIds.has(job.planId)).map(job => job.jobId), ...chatRecords.flatMap(chat => chat.display.flatMap(item => item.backgroundJob ? [item.backgroundJob.jobId] : []))];
   const backgroundJobs = useBackgroundJobs(accountId, backgroundIds, setBackgroundNotice);
   const downloadTelemetry = useDownloadTelemetry(accountId, backgroundJobs);
   const activityTelemetry = useActivityTelemetry(accountId);
-  useEffect(() => onBackgroundSnapshots(backgroundJobs), [backgroundJobs, onBackgroundSnapshots]);
   useEffect(() => setBackgroundNotice(null), [accountId]);
   useEffect(() => {
     if (!backgroundNotice) return;
     const timer = window.setTimeout(() => setBackgroundNotice(null), 8000);
     return () => window.clearTimeout(timer);
   }, [backgroundNotice]);
+  const [defaultWorkspaceDirectory, setDefaultWorkspaceDirectory] = useState("");
+  const sidebarScroll=useRef(0);
+  const [closedGroups, setClosedGroups] = useState<string[]>([]);
+  const [workspaceList, setWorkspaceList] = useState<WorkspaceListView>(emptyWorkspaceList);
+  const [workspaceMenu, setWorkspaceMenu] = useState<string | null>(null);
+  const [renameDirectory, setRenameDirectory] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [removeDirectory, setRemoveDirectory] = useState<string | null>(null);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [codexAvailable, setCodexAvailable] = useState(false);
+  const [clock, setClock] = useState(() => Date.now());
+  const [legacyImportReady, setLegacyImportReady] = useState(false);
+  const [usage, setUsage] = useState<ModelUsage | null>(null);
+  const quota=useAccountQuota(status.state==="connected", status.userId, accountMenuOpen, usage);
+  const [creatingConversation,setCreatingConversation]=useState(false);
+  const creatingConversationRef=useRef(false);
+  useEffect(() => {
+    if (!desktopAvailable) return;
+    void api.codexAvailable().then(value => setCodexAvailable(value.available)).catch(() => setCodexAvailable(false));
+  }, []);
+  useEffect(() => { if (status.state === "connected") void api.agentUsage().then(setUsage).catch(cause => setError(errorMessage(cause))); }, [status.state]);
+  useEffect(() => {
+    if (!desktopAvailable || !accountMenuOpen || status.state !== "connected") return;
+    let cancelled = false;
+    const refresh = () => void api.agentUsage().then(value => { if (!cancelled) setUsage(value); }).catch(() => {});
+    refresh();
+    const timer = window.setInterval(refresh, 15_000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [accountMenuOpen, status.state, status.userId]);
+  useEffect(() => { const timer = window.setInterval(() => setClock(Date.now()), 60_000); return () => window.clearInterval(timer); }, []);
+  useEffect(() => {
+    if (status.state !== "connected") return;
+    void api.workspaceDefault().then(value => setDefaultWorkspaceDirectory(value.directory)).catch(cause => setError(errorMessage(cause)));
+  }, [status.state, status.userId]);
+  useEffect(() => {
+    if (status.state !== "connected" || !status.userId) {
+      if (accountId) {
+        for(const running of sessions.running(accountId)){ running.ref("userInputGate",new UserInputGate()).current.cancelled=true; const replies=running.ref("codexRequestResolve",new Map<string,(value:unknown)=>void>()).current; for(const reply of replies.values())reply({answers:{}});replies.clear();running.set("codexRequests",[]); const run=running.ref<string|null>("codexRun",null).current;if(run)void api.codexCommand(run,{type:"interrupt"}).catch(()=>{});}
+        sidebarScroll.current=0;
+        identity.current=null; selectedRef.current="";setAccountId(null); replaceIndex([]); setConversationId(""); setWorkspaceList(emptyWorkspaceList()); setWorkspaceMenu(null);setLegacyImportReady(false);setDefaultWorkspaceDirectory("");setHistoryOpen(false);setConversationEditor(null);setError("");
+      }
+      return;
+    }
+    if (accountId === status.userId) return;
+    try {
+      const scoped = accountChatStore(localStateStore, status.userId);
+      const restored = restoreChats(scoped);
+      const list = restoreWorkspaceList(scoped);
+      setWorkspaceList(list);
+      const active = scoped.getItem(ACTIVE_CHAT_KEY);
+      const first = restored.find(chat => chat.conversationId === active && !chat.archived && !list.hidden.includes(chat.workspaceDirectory ?? ""))
+        ?? restored.find(chat => !chat.archived && !list.hidden.includes(chat.workspaceDirectory ?? "")) ?? restored[0];
+      sessions.get(status.userId,first.conversationId,()=>conversationSessionSeed(first,readPending(scoped)?.[first.conversationId]));
+      identity.current=status.userId; selectedRef.current=first.conversationId; replaceIndex(restored);setConversationId(first.conversationId);setAccountId(status.userId);
+      setLegacyImportReady(legacyChats(localStateStore).length > 0 && scoped.getItem(LEGACY_IMPORT_MARKER) !== "1");
+    } catch (cause) { setError(errorMessage(cause)); }
+  }, [status.state, status.userId, accountId]);
+  useEffect(() => {
+    if(!accountId||status.state!=="connected"||status.userId!==accountId)return;
+    const dirty=sessions.takeDirty(accountId);
+    if(dirty.length)setChatRecords(current=>{
+      let changed=false;const next=current.map(chat=>{const slot=dirty.find(slot=>slot.conversationId===chat.conversationId);if(!slot)return chat;
+        const changes=slot.snapshot();if(Object.entries(changes).every(([key,value])=>Object.is(chat[key as keyof SavedChat],value)))return chat;
+        changed=true;return {...chat,...changes};});return changed?next:current;
+    });
+  }, [accountId,status.state,status.userId,sessionRevision]);
+  useEffect(() => {
+    if (accountId && status.state === "connected" && status.userId === accountId && conversationId)
+      accountChatStore(localStateStore, accountId).setItem(ACTIVE_CHAT_KEY, conversationId);
+  },[accountId,status.state,status.userId,conversationId])
+  const current=chatRecords.find(c=>c.conversationId===conversationId)
+  const directory=current?.workspaceDirectory||defaultWorkspaceDirectory||null
+  const runningKey=JSON.stringify(runningIds)
+  const available=useMemo(()=>{
+    const running=new Set<string>(JSON.parse(runningKey))
+    return chatRecords.filter(c=>!c.archived&&(c.workspaceDirectory||defaultWorkspaceDirectory||null)===directory)
+      .map(c=>({id:c.conversationId,title:chatTitle(c),busy:running.has(c.conversationId),
+        waiting:c.display.some(m=>m.userInput?.status==='pending'),
+        unread:conversationActivity(c,running.has(c.conversationId))==='unread'}))
+  },[directory,defaultWorkspaceDirectory,runningKey,chatRecords])
+  return {
+    accountId, backgroundJobs, setBackgroundNotice, chatRecords, setChatRecords, chatRecordsRef,
+    historyOpen, setHistoryOpen, conversationEditor, setConversationEditor, visibleConversations, setVisibleConversations,
+    sessions, runningIds, downloadTelemetry, activityTelemetry, defaultWorkspaceDirectory, closedGroups, setClosedGroups,
+    workspaceList, setWorkspaceList, workspaceMenu, setWorkspaceMenu, renameDirectory, setRenameDirectory, renameDraft,
+    setRenameDraft, removeDirectory, setRemoveDirectory, accountMenuOpen, setAccountMenuOpen, codexAvailable, clock,
+    legacyImportReady, setLegacyImportReady, usage, setUsage, quota, creatingConversation, setCreatingConversation, creatingConversationRef, backgroundNotice, selected:conversationId, selectedRef, selectOwner,
+    directory, available, identity, error, setError,sidebarScroll
+  }
+}
+export type AgentHub = ReturnType<typeof useAgentHub>
+
+export function AgentPanel({ auth, hub, conversationId, onMapRange, onMapRangeSelected, conversationTasks, onTaskGroupSelect, onWorkspaceChange, registeredSource, onPlanned, onOpenSources, onToggleTheme, mainView, onMainViewChange, theme, onSelectConversation, selectedJob, onJobStarted, onOpenJob }: { auth: GeoDAuth; hub: AgentHub; conversationId: string; onMapRange: (range: BoundaryImport | null) => void; onMapRangeSelected: () => void; conversationTasks: QueueTask[]; onTaskGroupSelect: (planIds: string[]) => void; onWorkspaceChange?: (state: { conversationId: string; directory: string | null; permission: WorkspaceSettings["permission"] | null }) => void; registeredSource: { eventId: string; conversationId: string; sourceId: string; displayName: string } | null; onPlanned: (plan: StoredPlan, originConversationId: string, awaitingApproval?: boolean) => void; onOpenSources: (draft?: SourceRegistrationDraft, originConversationId?: string) => void; onToggleTheme: () => void; mainView: AgentMainView; onMainViewChange: (view: AgentMainView) => void; theme: "light" | "dark"; onSelectConversation: (planIds: string[], conversationId: string) => void; selectedJob: Job | null; onJobStarted: (job: Job, originConversationId: string) => void; onOpenJob?: (job: Job) => void }) {
+  const { accountId, backgroundJobs, setBackgroundNotice, chatRecords, setChatRecords, chatRecordsRef,
+    historyOpen, setHistoryOpen, conversationEditor, setConversationEditor, visibleConversations, setVisibleConversations,
+    sessions, runningIds, downloadTelemetry, activityTelemetry, defaultWorkspaceDirectory, closedGroups, setClosedGroups,
+    workspaceList, setWorkspaceList, workspaceMenu, setWorkspaceMenu, renameDirectory, setRenameDirectory, renameDraft,
+    setRenameDraft, removeDirectory, setRemoveDirectory, accountMenuOpen, setAccountMenuOpen, codexAvailable, clock,
+    legacyImportReady, setLegacyImportReady, usage, setUsage, creatingConversation, setCreatingConversation, creatingConversationRef }=hub
+  const focused=hub.selected===conversationId
+  const dock = useDock();
+  const conversationVisible=dock.visible("conversation",conversationId)
+  const reduceMotion = useReducedMotion();
+  const session = sessions.get(accountId ?? "",conversationId,()=>conversationSessionSeed(
+    chatRecords.find(chat=>chat.conversationId===conversationId),
+    accountId?readPending(accountChatStore(localStateStore,accountId))?.[conversationId]:undefined));
+  const aiModels = useAIModels(accountId, conversationId, chatRecords.some(c => c.conversationId === conversationId && c.messages.length > 0));
+  const activeConversationRef = useRef({conversationId,accountId,mainView,conversationVisible});
+  activeConversationRef.current = {conversationId,accountId,mainView,conversationVisible};
+  const presentations = usePlanPresentations(accountId, conversationId);
+  const [messages, setMessages] = useConversationState<AgentMessage[]>(session,"messages",[]);
+  const [display, setDisplay] = useConversationState<DisplayMessage[]>(session,"display",[]);
   const displayRef = session.ref<DisplayMessage[]>("displayRef",display);
   const planningConflicts=session.ref('planningConflicts',new PlanningConflicts(localStateStore,planningConflictKey(accountId??'',conversationId))).current;
   const planningOutputSynced=session.ref<string|undefined>('planningOutputSynced',undefined);
@@ -201,6 +338,7 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
   const skillCandidates = session.ref("skillCandidates",new Map<string, OnlineSkillCandidate | SkillSourceCandidate>());
   const [pendingId, setPendingId] = useConversationState(session,"pendingId","");
   const [pendingNeedsReview, setPendingNeedsReview] = useConversationState(session,"pendingNeedsReview",false);
+  const [transportReviewId, setTransportReviewId] = useConversationState(session,"transportReviewId","");
   const [queueSendingId,setQueueSendingId]=useConversationState<string|null>(session,"queueSendingId",null);
   const [stopping,setStopping]=useConversationState(session,"stopping",false);
   const [nativeRun,setNativeRun]=useConversationState<SavedChat['nativeRun']>(session,'nativeRun',null);
@@ -232,23 +370,14 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
   const [workspace, setWorkspace] = useConversationState<WorkspaceSettings | null>(session,"workspace",null);
   function applyWorkspace(current: WorkspaceSettings | null, id = conversationId) {
     setWorkspace(current);
-    if(activeConversationRef.current.conversationId===id)onWorkspaceChange?.({ conversationId: id, permission: current?.permission ?? null });
+    if(activeConversationRef.current.conversationId===id)onWorkspaceChange?.({ conversationId: id, directory: current?.directory ?? null, permission: current?.permission ?? null });
   }
-  const [defaultWorkspaceDirectory, setDefaultWorkspaceDirectory] = useState("");
-  const [closedGroups, setClosedGroups] = useState<string[]>([]);
-  const [workspaceList, setWorkspaceList] = useState<WorkspaceListView>(emptyWorkspaceList);
-  const [workspaceMenu, setWorkspaceMenu] = useState<string | null>(null);
-  const [renameDirectory, setRenameDirectory] = useState<string | null>(null);
-  const [renameDraft, setRenameDraft] = useState("");
-  const [removeDirectory, setRemoveDirectory] = useState<string | null>(null);
-  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [fullAccessDialogOpen, setFullAccessDialogOpen] = useConversationState(session,"fullAccessDialogOpen",false);
   const [permissionMenuOpen, setPermissionMenuOpen] = useConversationState(session,"permissionMenuOpen",false);
-  const extensionStoreOpen = mainView === "extensions";
+  const extensionStoreOpen = dock.visible("extensions");
   const [contextCompressed, setContextCompressed] = useConversationState(session,"contextCompressed",false);
   const contextCompressedRef = session.ref("contextCompressedRef",contextCompressed);
   const [lastInputTokens, setLastInputTokens] = useConversationState<number | null>(session,"lastInputTokens",null);
-  const [codexAvailable, setCodexAvailable] = useState(false);
   const [codexContext, setCodexContext] = useConversationState<CodexTokenUsage | null>(session,"codexContext",null);
   const codexRun = session.ref<string | null>("codexRun",null);
   const [codexRequests, setCodexRequests] = useConversationState<CodexRequest[]>(session,"codexRequests",[]);
@@ -384,10 +513,15 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
   // merely because its first render preceded the native availability response.
   const engine = chatRecords.find(chat => chat.conversationId === conversationId)?.engine ?? "codex";
   const lastInputTokensRef = session.ref<number | null>("lastInputTokensRef",lastInputTokens);
-  const [clock, setClock] = useState(() => Date.now());
   const [extensionApprovalBusy, setExtensionApprovalBusy] = useConversationState(session,"extensionApprovalBusy",false);
-  const [legacyImportReady, setLegacyImportReady] = useState(false);
   const [draft, setDraft] = useConversationState(session,"draft","");
+  useEffect(()=>{
+    const choose=(event:Event)=>{const detail=(event as CustomEvent<{id:string;conversationId?:string}>).detail;
+      if(!detail?.id || (detail.conversationId??hub.selectedRef.current)!==conversationId)return;
+      try{const prompt=vectorSourcePrompt(detail.id);setDraft(current=>current.trim()?`${current}\n${prompt}`:prompt);}catch{/* Ignore unknown source identifiers; no model request is sent. */}
+    };
+    window.addEventListener('geod:vector-source-chosen',choose);return()=>window.removeEventListener('geod:vector-source-chosen',choose);
+  },[conversationId,setDraft]);
   const [images,setImages]=useConversationState<ImageAttachment[]>(session,"images",[]);
   const [imagesBusy,setImagesBusy]=useConversationState(session,"imagesBusy",false);
   const imageFileInput=useRef<HTMLInputElement>(null);
@@ -439,19 +573,54 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
     try{const added=await imageFiles(files,origin);setImages(current=>[...current,...added]);}finally{setImagesBusy(false);}
   }
   const [boundary, setBoundary] = useConversationState<BoundaryImport | null>(session,"boundary",null);
+  useEffect(() => { onMapRange(boundary); }, [boundary, onMapRange]);
+  const [restoringBoundary] = useConversationState(session,"restoringBoundary",false);
   const [savedBoundaries, setSavedBoundaries] = useConversationState<BoundarySummary[]>(session,"savedBoundaries",[]);
   async function attachRange(found: BoundaryImport) {
     const saved = await saveBoundary(conversationId, found);
     boundaryRef.current = saved; setBoundary(saved);
+    onMapRangeSelected();
     const items = await api.boundariesList(conversationId);
     setSavedBoundaries(items);
   }
   useEffect(() => {
     let cancelled = false;
-    setSavedBoundaries([]);
-    if (desktopAvailable) void api.boundariesList(conversationId).then(items => { if (!cancelled) setSavedBoundaries(items); }).catch(cause => { if (!cancelled) setError(errorMessage(cause)); });
+    const id=session.get<string|undefined>("activeBoundaryId",undefined);
+    const pauseRestoredQueue=()=>{
+      if(chatRecordsRef.current.find(chat=>chat.conversationId===conversationId)?.queuedInputs?.length)
+        changeQueue(chat=>({...chat,queuePaused:true}));
+    };
+    const canRestore=()=>!cancelled && session.get("restoringBoundary",false)
+      && session.get<string|undefined>("activeBoundaryId",undefined)===id;
+    if (desktopAvailable) void (async()=>{
+      const items=await api.boundariesList(conversationId);
+      if(cancelled)return;
+      setSavedBoundaries(items);
+      if(!id||!canRestore())return;
+      // Never pick an arbitrary saved range or fall back to another pane.
+      if(!items.some(item=>item.boundaryId===id)){
+        pauseRestoredQueue();
+        setBoundary(null);
+        setError("上次选择的范围已不可用，请在本会话重新选择范围。");
+        return;
+      }
+      const saved=await api.boundariesGet(conversationId,id);
+      if(!canRestore())return;
+      if(saved.boundaryId!==id)throw new Error("范围记录不匹配，请重新选择。");
+      boundaryRef.current=saved;
+      setBoundary(saved);
+    })().catch(cause=>{
+      if(!cancelled){
+        if(canRestore()){
+          pauseRestoredQueue();
+          session.set("restoringBoundary",false);
+        }
+        setError(errorMessage(cause));
+      }
+    });
+    else session.set("restoringBoundary",false);
     return () => { cancelled = true; };
-  }, [conversationId]);
+  }, [conversationId,session]);
   const [dataInputOpen, setDataInputOpen] = useConversationState(session,"dataInputOpen",false);
   const [initialDataInput, setInitialDataInput] = useConversationState<DataInputRequest | null>(session,"initialDataInput",null);
   const [connectionAuthentication, setConnectionAuthentication] = useConversationState<Omit<DataConnectionDraft, "password"> | null>(session,"connectionAuthentication",null);
@@ -483,11 +652,10 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
   }
   const boundaryRef = session.ref<BoundaryImport | null>("boundaryRef",boundary);
   const { status } = auth;
-  const [usage, setUsage] = useState<ModelUsage | null>(null);
   const [busy, setBusy] = useConversationState(session,"busy",false);
   const revisionQuestionState=JSON.stringify(display.filter(m=>m.userInput?.status==='pending'&&m.userInput.requestId.startsWith('crs-')).map(m=>[m.id,m.userInput?.draft]));
   useEffect(()=>{
-    if(!desktopAvailable||!accountId||mainView!=='conversation'||!displayRef.current.some(m=>m.userInput?.status==='pending'&&m.userInput.requestId.startsWith('crs-')))return;
+    if(!desktopAvailable||!accountId||!conversationVisible||!displayRef.current.some(m=>m.userInput?.status==='pending'&&m.userInput.requestId.startsWith('crs-')))return;
     let cancelled=false;
     const original=displayRef.current;
     void resolvedRevisionQuestions(original,planIdsRef.current,boundaryRef.current,api.plansGet).then(async next=>{
@@ -503,10 +671,10 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
       for(const m of changed){const r=m.userInput!;codexRequestResolve.current.get(r.requestId)?.(detachedUserInput);codexRequestResolve.current.delete(r.requestId);}
     }).catch(cause=>{if(!cancelled)setError(errorMessage(cause));});
     return ()=>{cancelled=true;};
-  },[accountId,conversationId,mainView,revisionQuestionState]);
+  },[accountId,conversationId,conversationVisible,revisionQuestionState]);
   const resolvedRevisionState=JSON.stringify(display.filter(m=>m.userInput?.resolution?.kind==='existingPlanCrs').map(m=>[m.id,m.turnId]));
   useEffect(()=>{
-    if(!accountId||busy||!pendingId||!resolvedRevisionState||mainView!=='conversation')return;
+    if(!accountId||busy||!pendingId||!resolvedRevisionState||!conversationVisible)return;
     let cancelled=false;
     const generationId=pendingId;
     const origin=inputOrigin(displayRef.current,[...displayRef.current].reverse().find(m=>m.role==='user')?.id);
@@ -520,11 +688,11 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
       }
     })().catch(cause=>{if(!cancelled)setError(errorMessage(cause));});
     return ()=>{cancelled=true;};
-  },[accountId,conversationId,mainView,busy,pendingId,resolvedRevisionState]);
+  },[accountId,conversationId,conversationVisible,busy,pendingId,resolvedRevisionState]);
   // Recheck restored/new cards without requesting connector state on every streamed delta.
   const mcpProposalState=JSON.stringify(display.filter(item=>item.extensionProposal?.kind==='mcp').map(item=>[item.id,item.extensionProposal!.id,item.extensionProposal!.detail,!!item.extensionProposal!.requiresKey]));
   useEffect(()=>{
-    if(!desktopAvailable||!accountId||mainView!=='conversation')return;
+    if(!desktopAvailable||!accountId||!conversationVisible)return;
     let cancelled=false;
     void api.extensionsList().then(installed=>{
       if(cancelled)return;
@@ -532,11 +700,11 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
       if(next!==displayRef.current){displayRef.current=next;setDisplay(next);void persistQuestionTranscript().catch(()=>{});}
     }).catch(()=>{});
     return ()=>{cancelled=true;};
-  },[accountId,conversationId,mainView,busy,mcpProposalState]);
+  },[accountId,conversationId,conversationVisible,busy,mcpProposalState]);
   const orphanedTurn=orphanedReasoningTurn(display);
   const orphanedReply=orphanedReplyTurn(display);
   useEffect(()=>{
-    if(!desktopAvailable||!accountId||busy||codexRun.current||!orphanedReply||mainView!=='conversation')return;
+    if(!desktopAvailable||!accountId||busy||codexRun.current||!orphanedReply||!conversationVisible)return;
     let cancelled=false;
     void recoverCodexReply(displayRef.current,conversationId,api).then(next=>{
       if(cancelled||!next||session.get('busy',false)||codexRun.current||orphanedReplyTurn(displayRef.current)!==orphanedReply)return;
@@ -549,24 +717,24 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
       displayRef.current=repaired;setDisplay(repaired);void persistQuestionTranscript().catch(()=>{});
     }).catch(()=>{});
     return()=>{cancelled=true;};
-  },[accountId,conversationId,mainView,busy,orphanedReply]);
+  },[accountId,conversationId,conversationVisible,busy,orphanedReply]);
   useEffect(()=>{
-    if(!desktopAvailable||!accountId||busy||codexRun.current||!orphanedTurn||mainView!=='conversation')return;
+    if(!desktopAvailable||!accountId||busy||codexRun.current||!orphanedTurn||!conversationVisible)return;
     let cancelled=false;
     void recoverTurnOutcome(displayRef.current,conversationId,api).then(outcome=>{
       if(cancelled||!outcome||session.get('busy',false)||codexRun.current||orphanedReasoningTurn(displayRef.current)!==orphanedTurn)return;
       appendDisplay(outcome);void persistQuestionTranscript().catch(()=>{});
     }).catch(()=>{});
     return()=>{cancelled=true;};
-  },[accountId,conversationId,mainView,busy,orphanedTurn]);
+  },[accountId,conversationId,conversationVisible,busy,orphanedTurn]);
 
   const [liveActivity, setLiveActivity] = useConversationState(session,"liveActivity","正在思考下一步…");
   const [error, setError] = useConversationState(session,"error","");
   useEffect(()=>{
-    if(busy||sending.current||nativeRun||queueSendingId||pendingId||queuePaused||!queuedInputs.length||status.state!=="connected"||status.userId!==accountId||!workspace)return;
+    if(restoringBoundary||busy||sending.current||nativeRun||queueSendingId||pendingId||queuePaused||!queuedInputs.length||status.state!=="connected"||status.userId!==accountId||!workspace)return;
     const next=readyQueuedInput(queuedInputs);if(!next)return;const timer=window.setTimeout(()=>{if(sending.current||session.get('busy',false)||session.get('stopping',false))return;void send(next.text,next.images??[],true,next.documents??[],undefined,next.id);},80);
     return()=>window.clearTimeout(timer);
-  },[busy,nativeRun,queueSendingId,pendingId,queuedInputs,queuePaused,conversationId,status.state,status.userId,accountId,workspace]);
+  },[restoringBoundary,busy,nativeRun,queueSendingId,pendingId,queuedInputs,queuePaused,conversationId,status.state,status.userId,accountId,workspace]);
   const [planReady, setPlanReady] = useConversationState(session,"planReady",false);
   const sending = session.ref("sending",false);
   const handledRegistration = session.ref<string | null>("handledRegistration",null);
@@ -576,34 +744,15 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
   useEffect(() => receiveBoundarySelection(conversationId, async found => {
     if (busy || pendingId || sending.current) throw new Error("请等当前回复结束后，再将地图范围用于对话。");
     await attachRange(found);
+    onMainViewChange("conversation");
   }), [conversationId, busy, pendingId]);
 
-  useEffect(() => onEmptyConversationChange(emptyConversation), [emptyConversation, onEmptyConversationChange]);
-
-  useEffect(() => {
-    if (!desktopAvailable) return;
-    void api.codexAvailable().then(value => setCodexAvailable(value.available)).catch(() => setCodexAvailable(false));
-  }, []);
   function changeEngine(value: string) {
     if (busy || pendingId || (value !== "codex" && value !== "legacy")) return;
     if(value==="legacy"&&images.length){setError("已附加图片，请使用 Codex 引擎发送，或先移除图片。");return;}
     if(value==="legacy"&&documents.length){setError("已附加文档，请使用 Codex 引擎发送，或先移除文档。");return;}
     setChatRecords(records => records.map(chat => chat.conversationId === conversationId ? { ...chat, engine: value } : chat));
   }
-  useEffect(() => { if (status.state === "connected") void api.agentUsage().then(setUsage).catch(cause => setError(errorMessage(cause))); }, [status.state]);
-  useEffect(() => {
-    if (!desktopAvailable || !accountMenuOpen || status.state !== "connected") return;
-    let cancelled = false;
-    const refresh = () => void api.agentUsage().then(value => { if (!cancelled) setUsage(value); }).catch(() => {});
-    refresh();
-    const timer = window.setInterval(refresh, 15_000);
-    return () => { cancelled = true; window.clearInterval(timer); };
-  }, [accountMenuOpen, status.state, status.userId]);
-  useEffect(() => { const timer = window.setInterval(() => setClock(Date.now()), 60_000); return () => window.clearInterval(timer); }, []);
-  useEffect(() => {
-    if (status.state !== "connected") return;
-    void api.workspaceDefault().then(value => setDefaultWorkspaceDirectory(value.directory)).catch(cause => setError(errorMessage(cause)));
-  }, [status.state, status.userId]);
   async function checkHistory(cancelled=()=>false):Promise<PlanRecoveryProblem|null> {
     const historical=chatRecordsRef.current.find(item=>item.conversationId===conversationId);
     const requested=[...new Set([...planIdsRef.current,...historical?.unavailablePlanIds??[]])];
@@ -635,51 +784,14 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
     void checkHistory(()=>cancelled);
     return () => { cancelled = true; };
   }, [status.state, status.userId, conversationId]);
-  useEffect(() => {
-    if (status.state !== "connected" || !status.userId) {
-      if (accountId) {
-        for(const running of sessions.running(accountId)){ running.ref("userInputGate",new UserInputGate()).current.cancelled=true; const replies=running.ref("codexRequestResolve",new Map<string,(value:unknown)=>void>()).current; for(const reply of replies.values())reply({answers:{}});replies.clear();running.set("codexRequests",[]); const run=running.ref<string|null>("codexRun",null).current;if(run)void api.codexCommand(run,{type:"interrupt"}).catch(()=>{});}
-        setAccountId(null); setChatRecords([]); setConversationId(""); setWorkspaceList(emptyWorkspaceList()); setWorkspaceMenu(null);setLegacyImportReady(false);onSelectConversation([], '');
-      }
-      return;
-    }
-    if (accountId === status.userId) return;
-    try {
-      const scoped = accountChatStore(localStateStore, status.userId);
-      const restored = restoreChats(scoped);
-      const list = restoreWorkspaceList(scoped);
-      setWorkspaceList(list);
-      const active = scoped.getItem(ACTIVE_CHAT_KEY);
-      const first = restored.find(chat => chat.conversationId === active && !chat.archived && !list.hidden.includes(chat.workspaceDirectory ?? ""))
-        ?? restored.find(chat => !chat.archived && !list.hidden.includes(chat.workspaceDirectory ?? "")) ?? restored[0];
-      sessions.get(status.userId,first.conversationId,()=>conversationSessionSeed(first,readPending(scoped)?.[first.conversationId]));
-      setChatRecords(restored);setConversationId(first.conversationId);setAccountId(status.userId);
-      setLegacyImportReady(legacyChats(localStateStore).length > 0 && scoped.getItem(LEGACY_IMPORT_MARKER) !== "1");
-      onSelectConversation(chatPlanIds(first), first.conversationId);
-    } catch (cause) { setError(errorMessage(cause)); }
-  }, [status.state, status.userId, accountId]);
-  useEffect(() => {
-    if(!accountId||status.state!=="connected"||status.userId!==accountId)return;
-    const dirty=sessions.takeDirty(accountId);
-    if(dirty.length)setChatRecords(current=>{
-      let changed=false;const next=current.map(chat=>{const slot=dirty.find(slot=>slot.conversationId===chat.conversationId);if(!slot)return chat;
-        const changes=slot.snapshot();if(Object.entries(changes).every(([key,value])=>Object.is(chat[key as keyof SavedChat],value)))return chat;
-        changed=true;return {...chat,...changes};});return changed?next:current;
-    });
-  }, [accountId,status.state,status.userId,sessionRevision]);
-  useEffect(()=>{onWorkspaceChange?.({conversationId,permission:workspace?.permission??null});},[conversationId,workspace?.permission,onWorkspaceChange]);
-  useEffect(() => {
-    if (accountId && status.state === "connected" && status.userId === accountId) accountChatStore(localStateStore, accountId).setItem(CHAT_LIST_KEY, JSON.stringify(chatRecords));
-  }, [accountId, status.state, status.userId, chatRecords]);
-  useEffect(() => {
-    if (accountId && status.state === "connected" && status.userId === accountId && conversationId)
-      accountChatStore(localStateStore, accountId).setItem(ACTIVE_CHAT_KEY, conversationId);
+  useEffect(()=>{onWorkspaceChange?.({conversationId,directory:workspace?.directory??currentChat?.workspaceDirectory??null,permission:workspace?.permission??null});},[conversationId,workspace?.directory,workspace?.permission,currentChat?.workspaceDirectory,onWorkspaceChange]);
+  useEffect(()=>{
     const markViewed=()=>{
-      if(accountId&&status.state==='connected'&&status.userId===accountId&&conversationId&&mainView==='conversation'&&document.visibilityState==='visible'&&document.hasFocus())sessions.get(accountId,conversationId).markRead();
+      if(accountId&&status.state==='connected'&&status.userId===accountId&&conversationId&&conversationVisible&&document.visibilityState==='visible'&&document.hasFocus())sessions.get(accountId,conversationId).markRead();
     };
     markViewed();window.addEventListener('focus',markViewed);document.addEventListener('visibilitychange',markViewed);
     return()=>{window.removeEventListener('focus',markViewed);document.removeEventListener('visibilitychange',markViewed);};
-  }, [accountId, status.state, status.userId, conversationId,mainView,sessions]);
+  }, [accountId, status.state, status.userId, conversationId,conversationVisible,sessions]);
   useEffect(() => {
     if (!registeredSource || registeredSource.conversationId !== conversationId || handledRegistration.current === registeredSource.eventId || status.state !== "connected" || busy || pendingId || sending.current) return;
     handledRegistration.current = registeredSource.eventId;
@@ -759,18 +871,16 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
     catch (cause) { setError(errorMessage(cause)); }
     finally { setBusy(false); }
   }
-  function rememberPlan(stored: StoredPlan, origin?: { userMessageId?: string; toolMessageId?: string; dataName?: string }) {
+  function rememberPlan(stored: StoredPlan, origin?: { userMessageId?: string; toolMessageId?: string; dataName?: string }, showReview?: boolean) {
     if (origin && accountId) {
       savePlanPresentations(localStateStore, accountId, conversationId, [{ planId: stored.planId,
         title: defaultPlanTitle(origin.dataName, stored.plan.sourceName), userMessageId: origin.userMessageId, toolMessageId: origin.toolMessageId }]);
     }
     planIdRef.current = stored.planId; setPlanId(stored.planId);
     if (!planIdsRef.current.includes(stored.planId)) { planIdsRef.current = [...planIdsRef.current, stored.planId]; setPlanIds(planIdsRef.current); }
-    setPlanReady(true); onPlanned(stored,conversationId);
+    setPlanReady(true); onPlanned(stored,conversationId,showReview);
   }
-  const [creatingConversation,setCreatingConversation]=useState(false);
-  const creatingConversationRef=useRef(false);
-  async function newChat(directory?: string, forceNew=false): Promise<boolean> {
+  async function newChat(directory?: string, forceNew=false, beside?:string, targetGroup?:string): Promise<boolean> {
     if(creatingConversationRef.current||!accountId)return false;
     const activeId=activeConversationRef.current.conversationId;
     const saved=chatRecordsRef.current.find(chat=>chat.conversationId===activeId);
@@ -783,7 +893,7 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
         setClosedGroups(groups=>groups.filter(item=>item!==target));
         if(workspaceList.hidden.includes(target))saveWorkspaceList({...workspaceList,hidden:workspaceList.hidden.filter(item=>item!==target)});
       }
-      requestAnimationFrame(()=>document.querySelector<HTMLTextAreaElement>('.agent-primary .geod-prompt-input textarea')?.focus({preventScroll:true}));
+      requestAnimationFrame(()=>document.querySelector<HTMLElement>(`[data-pane-owner="${CSS.escape(activeId)}"] .geod-prompt-input [data-native-chat-prompt-editor]`)?.focus({preventScroll:true}));
       return true;
     }
     creatingConversationRef.current=true;
@@ -791,15 +901,13 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
     try {
       const id = crypto.randomUUID();
       const nextWorkspace = target ? await api.workspaceSet(id, target, "confirmEach") : await api.workspaceGet(id);
-      if(activeConversationRef.current.accountId!==accountId)return false;
+      if(hub.identity.current!==accountId)return false;
       const next: SavedChat = { conversationId: id, messages: [], display: [], planIds: [], workspaceDirectory: nextWorkspace.directory, updatedAt: new Date().toISOString() };
       setClosedGroups(current => current.filter(item => item !== nextWorkspace.directory));
       if (workspaceList.hidden.includes(nextWorkspace.directory)) saveWorkspaceList({ ...workspaceList, hidden: workspaceList.hidden.filter(path => path !== nextWorkspace.directory) });
       sessions.get(accountId,id,{...conversationSessionSeed(next),workspace:nextWorkspace});
-      chatRecordsRef.current=[next,...chatRecordsRef.current];
-      activeConversationRef.current={...activeConversationRef.current,conversationId:id};
-      setChatRecords(records=>[next,...records]);setConversationId(id);onSelectConversation([],id);
-      onMainViewChange("conversation");
+      setChatRecords(records=>[next,...records])
+      dock.openThread(id,beside,targetGroup)
       return true;
     } catch (cause) { setError(errorMessage(cause)); return false; }
     finally { creatingConversationRef.current=false;setCreatingConversation(false); }
@@ -817,25 +925,27 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
       const clonedDocuments=new Map(result.documents.map(file=>[file.id,file]));const replaceDocuments=(items:DocumentAttachment[]|undefined)=>items?.map(file=>clonedDocuments.get(file.id)??file);
       const forkMessages=source.messages.map(message=>({...message,images:replaceImages(message.images),documents:replaceDocuments(message.documents)}));
       const forkDisplay=source.display.map(({sourceDraft:_sourceDraft,extensionProposal:_extensionProposal,backgroundJob:_backgroundJob,...item})=>({...item,images:replaceImages(item.images),documents:replaceDocuments(item.documents)}));
-      const next:SavedChat={conversationId:id,title:`${chatTitle(currentChat??source).slice(0,24)} · 分支`,forkFromConversationId:conversationId,engine:"codex",messages:forkMessages,display:forkDisplay,planIds:[],workspaceDirectory:nextWorkspace.directory,updatedAt:new Date().toISOString(),codexContext:codexContext??undefined};
+      const next:SavedChat={conversationId:id,title:`${chatTitle(currentChat??source).slice(0,24)} · 分支`,forkFromConversationId:conversationId,engine:"codex",contextCompressed,contextRevision:session.get<string|undefined>("contextRevision",undefined),messages:forkMessages,display:forkDisplay,planIds:[],workspaceDirectory:nextWorkspace.directory,updatedAt:new Date().toISOString(),codexContext:codexContext??undefined};
       const active=boundary?await api.boundariesSave(id,boundary):null;
-      sessions.get(accountId,id,{...conversationSessionSeed(next),workspace:nextWorkspace,boundary:active});
-      setChatRecords(persistCompletedChat(chatStore(),next));setConversationId(id);onSelectConversation([],id);onMainViewChange("conversation");
+      next.activeBoundaryId=active?.boundaryId;
+      sessions.get(accountId,id,{...conversationSessionSeed(next),workspace:nextWorkspace,boundary:active,restoringBoundary:false});
+      if(hub.identity.current!==accountId)return;
+      setChatRecords(persistCompletedChat(chatStore(),next));dock.openThread(id);
     }catch(cause){setError(errorMessage(cause));}finally{setBusy(false);}
   }
-  function selectChat(chat: SavedChat) {
-    onMainViewChange("conversation");if(!accountId)return;
+  function selectChat(chat: SavedChat, beside?:string) {
+    if(!accountId || hub.identity.current!==accountId)return;
     const next=sessions.get(accountId,chat.conversationId,()=>conversationSessionSeed(chat,readPending(chatStore())?.[chat.conversationId]));
-    next.markRead();if(chat.conversationId===conversationId)return;
-    setConversationId(chat.conversationId);onSelectConversation(next.get<string[]>("planIds",[]),chat.conversationId);
+    next.markRead();dock.openThread(chat.conversationId,beside);
   }
 
   useEffect(() => {
-    const search = (event: KeyboardEvent) => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") { event.preventDefault();setHistoryOpen(value=>!value); } };
+    if(!focused)return;
+    const search = (event: KeyboardEvent) => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") { event.preventDefault();if (!document.querySelector('[role=dialog]') || historyOpen) setHistoryOpen(value=>!value); } };
     window.addEventListener("keydown",search);return()=>window.removeEventListener("keydown",search);
-  }, []);
+  }, [historyOpen,focused]);
   function changeConversation(chat: SavedChat, change: Partial<SavedChat>) {
-    const updated=persistCompletedChat(chatStore(),{...chatRecords.find(item=>item.conversationId===chat.conversationId)??chat,...change});
+    const updated=persistCompletedChat(chatStore(),{...chatRecordsRef.current.find(item=>item.conversationId===chat.conversationId)??chat,...change});
     setChatRecords(updated);void flushLocalState().catch(cause=>setError(errorMessage(cause)));
   }
   async function conversationAction(chat: SavedChat, action: ConversationAction) {
@@ -897,7 +1007,7 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
       setLegacyImportReady(false);
     } catch (cause) { setError(errorMessage(cause)); }
   }
-  function pasteIntoComposer(event: ClipboardEvent<HTMLTextAreaElement>) {
+  function pasteIntoComposer(event: ClipboardEvent<HTMLDivElement>) {
     if (!desktopAvailable || busy || pendingId) return;
     const images=Array.from(event.clipboardData.files).filter(file=>file.type.startsWith("image/"));
     if(images.length){event.preventDefault();void attachImages(images).catch(cause=>setError(errorMessage(cause)));return;}
@@ -910,7 +1020,7 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
   useEffect(() => {
     const receive = (event: Event) => {
       const detail = (event as CustomEvent<{conversationId:string;result:ImageryRecoveryPlan}>).detail;
-      if (detail?.conversationId === conversationId) rememberPlan(detail.result.stored, {dataName: detail.result.mode === "retryMissing" ? "影像补漏" : "缓存影像导出"});
+      if (detail?.conversationId === conversationId) rememberPlan(detail.result.stored, {dataName: detail.result.mode === "retryMissing" ? "影像补漏" : "缓存影像导出"},true);
     };
     window.addEventListener(IMAGERY_RECOVERY_PLANNED, receive);
     return () => window.removeEventListener(IMAGERY_RECOVERY_PLANNED, receive);
@@ -1035,7 +1145,7 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
         rememberPlan(result.stored, {userMessageId, toolMessageId, dataName: args.mode === "retryMissing" ? "影像补漏" : "缓存影像导出"});
         return {...compactPlan(result.stored, result.permission), originalJobId:result.originalJobId, mode:result.mode};
       }
-      if (call.function.name.startsWith("data_download_")) return await executeDataDownloadTool(conversationId, call.function.name, args, `${generationId}:${call.id}`,check=>waitForPlanApproval(nativeRequestId,check));
+      if (call.function.name.startsWith("data_download_")||['data_sources_list','data_source_resolve','data_local_inspect','data_regions_list','data_region_resolve','data_region_match'].includes(call.function.name)) return await executeDataDownloadTool(conversationId, call.function.name, args, `${generationId}:${call.id}`,check=>waitForPlanApproval(nativeRequestId,check));
       if (call.function.name === "sources_list") {
         return await api.sourcesModelCatalog();
       }
@@ -1280,7 +1390,7 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
         const id = stringArg(args.planId);
         if (!id || !await ownsPlan(id)) return { error: "PLAN_NOT_IN_CONVERSATION" };
         if((await api.workspaceGet(conversationId)).permission!=="fullAccess"){
-          const stored=await api.plansGet(id);if(stored)onPlanned(stored,conversationId);
+          const stored=await api.plansGet(id);if(stored)onPlanned(stored,conversationId,true);
           const before=await api.jobsForPlan(id);
           await waitForPlanApproval(nativeRequestId,async()=>{
             const records=await api.imageryTasksList(conversationId);if(records.some(record=>record.stored.planId===id&&record.recordState!=="visible"&&record.recordState!=="active"))throw new Error("计划已移除，请重新确认任务");
@@ -1381,9 +1491,10 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
     await flushLocalState();
     setPendingId("");
     setPendingNeedsReview(false);
+    setTransportReviewId("");
   }
   useEffect(()=>{
-    if(!pendingId||busy||engine!=='codex'||!status.userId)return;
+    if(!pendingId||busy||transportReviewId===pendingId||engine!=='codex'||!status.userId)return;
     const saved=readPending(chatStore())?.[conversationId];
     if(saved?.generationId!==pendingId||saved.userId!==status.userId)return;
     let disposed=false;
@@ -1392,19 +1503,19 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
       await persistQuestionTranscript();await releasePending();
     }).catch(()=>{/* Unknown results retain the explicit recovery path. */});
     return ()=>{disposed=true;};
-  },[pendingId,busy,engine,status.userId,session]);
+  },[pendingId,transportReviewId,busy,engine,status.userId,session]);
   function recordCompletedReply():Pick<SavedChat,'completedReplyId'|'readReplyId'> {
     const reply=[...displayRef.current].reverse().find(item=>item.role==='assistant'&&item.phase!=='progress'&&!item.streaming&&!item.turnOutcome&&!item.userInput&&item.content.trim());
     if(!reply)return {};
     const view=activeConversationRef.current;
-    session.completeReply(reply.id,view.accountId===accountId&&view.conversationId===conversationId&&view.mainView==='conversation'&&document.visibilityState==='visible'&&document.hasFocus());
+    session.completeReply(reply.id,view.accountId===accountId&&view.conversationId===conversationId&&view.conversationVisible&&document.visibilityState==='visible'&&document.hasFocus());
     return {completedReplyId:session.get('completedReplyId',''),readReplyId:session.get('readReplyId','')};
   }
   async function commitFinalGeneration(generationId: string, context: AgentMessage[]) {
     const compacted = boundedContext(context);
     contextCompressedRef.current ||= JSON.stringify(compacted).length < JSON.stringify(context).length;
     setContextCompressed(contextCompressedRef.current);
-    const completed = { engine, ...recordCompletedReply(), ...(engine === "codex" ? { codexContext: codexContext ?? undefined } : {}), messages: compacted, display: displayRef.current, planId: planIdRef.current || undefined, planIds: planIdsRef.current, contextCompressed: contextCompressedRef.current, lastInputTokens: lastInputTokensRef.current ?? undefined };
+    const completed = { engine, contextRevision:session.get<string|undefined>("contextRevision",undefined), ...recordCompletedReply(), ...(engine === "codex" ? { codexContext: codexContext ?? undefined } : {}), messages: compacted, display: displayRef.current, planId: planIdRef.current || undefined, planIds: planIdsRef.current, contextCompressed: contextCompressedRef.current, lastInputTokens: lastInputTokensRef.current ?? undefined };
     commitPending(chatStore(), conversationId, generationId, completed);
     await flushLocalState();
     const updated = persistCompletedChat(chatStore(), { conversationId, ...completed, workspaceDirectory: workspace?.directory, updatedAt: new Date().toISOString() });
@@ -1414,11 +1525,29 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
   async function handleGenerationFailure(cause: unknown) {
     if(outputFailureCode(errorMessage(cause))==='MODEL_CALL_LIMIT'){await persistQuestionTranscript();await releasePending();setError('');return;}
     const saved = readPending(chatStore())?.[conversationId];
+    if(!saved&&failedBeforeModel((cause as {code?:string}|null)?.code)){
+      // The turn ended before onModel. Its inline feedback is sufficient,
+      // with no generation ID to reconcile or status poll to schedule.
+      setError('');return;
+    }
     if (saved) removeTransientGeneration(saved.generationId);
     if(saved?.engine==='codex'&&saved.userId===status.userId){
+      const action=transportRecovery(cause);
+      if(action!=='default')setTransportReviewId(saved.generationId);
+      if(action==='review'){
+        setPendingNeedsReview(true);
+        return;
+      }
       try{
         const recovery=await inspectCodexCheckpoint(api,conversationId,saved.generationId);
         if(activeConversationRef.current.accountId!==status.userId||session.get('pendingId','')!==saved.generationId)return;
+        if(action==='inspect'&&!recovery.billingPending){
+          // The bridge failed but the lease is idle and the exact model
+          // request is terminal or absent. Keep the failed turn, not a
+          // second, stale "unconfirmed" blocker. Never replay its tools.
+          await persistQuestionTranscript();await releasePending();setError('');
+          return;
+        }
         if(recovery.billingPending){
           // Only the local input lock is released. Native request receipts,
           // tool checkpoints, task IDs, and the gateway reservation remain.
@@ -1568,7 +1697,7 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
         return;
       }
       if (saved.committed) {
-        const updated = restorePendingChats(chatStore(), chatRecords);
+        const updated = restorePendingChats(chatStore(), chatRecordsRef.current);
         setChatRecords(updated);
         setMessages(saved.committed.messages);
         setContextCompressed(!!saved.committed.contextCompressed); contextCompressedRef.current = !!saved.committed.contextCompressed;
@@ -1645,7 +1774,7 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
         if(queuedInputs.length>=20){setError("消息队列最多暂存 20 条，请先移除或等待发送。");return;}
         const item={id:crypto.randomUUID(),text,images:images.length?images:undefined,documents:documents.length?documents:undefined,createdAt:new Date().toISOString()};changeQueue(chat=>({...chat,queuedInputs:[...(chat.queuedInputs??[]),item]}));setDraft("");setImages([]);setDocuments([]);return;
     }
-    if (!text || sending.current || session.get('nativeRun',null) || session.get("pendingId","") || session.get("imagesBusy",false) || session.get("documentsBusy",false) || status.state !== "connected") return;
+    if (!text || session.get("restoringBoundary",false) || sending.current || session.get('nativeRun',null) || session.get("pendingId","") || session.get("imagesBusy",false) || session.get("documentsBusy",false) || status.state !== "connected") return;
     const attachments=queuedImages??images;const attachedDocuments=queuedDocuments??documents;
     const selectedModel=availableAIChannels(aiModels.list).find(c=>c.id===aiModels.selection.channelId)?.models.find(m=>m.id===aiModels.selection.modelId);
     if(attachments.length&&selectedModel&&!selectedModel.inputModalities.includes("image")){setError("当前模型不支持读取图片，附件已保留，请选择支持图片的模型后发送。");return;}
@@ -1654,7 +1783,7 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
     if(queuedId)setQueueSendingId(queuedId);
     setChatRecords(current => current.map(chat => chat.conversationId === conversationId ? { ...chat, updatedAt: new Date().toISOString() } : chat));
     const userId=queuedId?`queued-${queuedId}`:crypto.randomUUID();
-    const visible = [...displayRef.current.filter(item=>item.id!==userId), { id: userId, role: "user" as const, content: boundary ? `${text}\n已附加边界：${boundary.name} · ${boundary.polygonCount} 个面` : text, ...(resumeOfUserMessageId?{resumeOfUserMessageId}:{}),...(attachments.length?{images:attachments}:{}),...(attachedDocuments.length?{documents:attachedDocuments}:{}) }];
+    const visible = [...displayRef.current.filter(item=>item.id!==userId), { id: userId, role: "user" as const, content:text, attachedBoundary:boundary ? {name:boundary.name,polygonCount:boundary.polygonCount} : null, ...(resumeOfUserMessageId?{resumeOfUserMessageId}:{}),...(attachments.length?{images:attachments}:{}),...(attachedDocuments.length?{documents:attachedDocuments}:{}) }];
     userInputGate.current.reset(text, displayRef.current.filter(item=>item.role==="user").map(item=>item.content));
     humanRequestRevision.current++;
     displayRef.current = visible;
@@ -1668,10 +1797,12 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
       if(stopRequested.current){appendDisplay(turnOutcomeMessage(crypto.randomUUID(),{status:'interrupted',message:'已停止'}));await persistQuestionTranscript();return;}
       const activeBoundary = boundaryRef.current;
       const history=session.get<AgentMessage[]>("messages",[]);
-      const modelText = modelUserText(text, activeBoundary) + documentContext(attachedDocuments) + continueTaskContext(text,visible) + (engine === "codex" ? "" : skillDiscoveryText(installed.skills));
+      const mention = /^\$([^\s]+)(?:\s|$)/u.exec(text)?.[1];
+      const skillName = mention && installed.skills.find(skill=>skill.enabled && skill.name===mention)?.name;
+      const modelText = modelUserText(text, activeBoundary) + documentContext(attachedDocuments) + continueTaskContext(text,visible) + (engine === "codex" ? "" : skillDiscoveryText(installed.skills) + (skillName ? "\n请用 skill_read 读取指定技能 "+JSON.stringify(skillName)+"，遵循当前工作区的权限设置。" : ""));
       const context: AgentMessage[] = [...history, { role: "user", content: modelText, ...(attachments.length?{images:attachments}:{}),...(attachedDocuments.length?{documents:attachedDocuments}:{}) }];
       setMessages(context);
-      if (engine === "codex") await sendWithCodex(modelText, history, context, activeBoundary,attachments,attachedDocuments,undefined,queuedId);
+      if (engine === "codex") await sendWithCodex(modelText, history, context, activeBoundary,attachments,attachedDocuments,undefined,queuedId,skillName);
       else {const generation=await requestGeneration(context, activeBoundary, visible);if(queuedId)changeQueue(chat=>({...chat,queuedInputs:chat.queuedInputs?.filter(item=>item.id!==queuedId)}));await finishGeneration(generation, context);}
       void api.agentUsage().then(setUsage).catch(() => {});
     } catch (cause) { changeQueue(chat=>({...chat,queuePaused:true}));await handleGenerationFailure(cause); }
@@ -1680,7 +1811,7 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
     }
   }
 
-  async function sendWithCodex(input: string, history: AgentMessage[], initial: AgentMessage[], activeBoundary: BoundaryImport | null,attachments:ImageAttachment[]=[],attachedDocuments:DocumentAttachment[]=[],resume?:NonNullable<SavedChat['nativeRun']>,queuedId?:string) {
+  async function sendWithCodex(input: string, history: AgentMessage[], initial: AgentMessage[], activeBoundary: BoundaryImport | null,attachments:ImageAttachment[]=[],attachedDocuments:DocumentAttachment[]=[],resume?:NonNullable<SavedChat['nativeRun']>,queuedId?:string,skillName?:string) {
     const runId = resume?.id??crypto.randomUUID(); codexRun.current = runId;setNativeRun(resume??{id:runId,sequence:0});
     let current = initial;
     let lastGenerationId: string | null = null;
@@ -1729,6 +1860,7 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
     }
     try {
       const result = await runCodexTurn(runId, conversationId, input, history, {
+        options:{contextRevision:session.get<string|undefined>("contextRevision",undefined),skillName},
         onEvent,
         followupAttachments:requestId=>queueSnapshot.current?.queuedInputs?.find(item=>item.delivery?.clientRequestId===requestId),
         onRequest: async (request,nativeReply) => {
@@ -1800,7 +1932,7 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
         appendDisplay(turnOutcomeMessage(runId,{status:'interrupted',message:'已停止',durationMs:result.durationMs}));
       }
       if (result.text) current = [...current, { role: "assistant", content: result.text }];
-      const completed: SavedChat = { conversationId, engine: "codex",nativeRun:null, ...(result.status==='completed'?recordCompletedReply():{}), messages: current, display: displayRef.current, planId: planIdRef.current || undefined, planIds: planIdsRef.current, workspaceDirectory: workspace?.directory, lastInputTokens: lastInputTokensRef.current ?? undefined, codexContext: currentTokens ?? undefined, updatedAt: new Date().toISOString(),queuePaused:interrupted?!resumeQueueAfterStop.current:undefined };
+      const completed: SavedChat = { conversationId, engine: "codex",nativeRun:null, contextCompressed:contextCompressedRef.current, contextRevision:session.get<string|undefined>("contextRevision",undefined), ...(result.status==='completed'?recordCompletedReply():{}), messages: current, display: displayRef.current, planId: planIdRef.current || undefined, planIds: planIdsRef.current, workspaceDirectory: workspace?.directory, lastInputTokens: lastInputTokensRef.current ?? undefined, codexContext: currentTokens ?? undefined, updatedAt: new Date().toISOString(),queuePaused:interrupted?!resumeQueueAfterStop.current:undefined };
       setMessages(completed.messages);
       if (lastGenerationId) commitPending(chatStore(), conversationId, lastGenerationId, completed);
       await flushLocalState();
@@ -1817,6 +1949,7 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
         // not permission to resubmit an operation or cancel a download.
         await persistQuestionTranscript();throw cause;
       }
+      removeDisplay('connection-'+runId);
       setNativeRun(null);
       displayRef.current=displayRef.current.map(item=>item.id.startsWith(`codex-${runId}-`)?{...item,streaming:false,...(item.toolStatus==='running'?{toolStatus:'attention' as const}:{})}:item);
       setDisplay(displayRef.current);
@@ -1846,12 +1979,51 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
     catch(cause){setError(errorMessage(cause));}
     finally{sending.current=false;setBusy(false);setStopping(false);setQueueSendingId(null);}
   }
+  // The native stop receipt ends visible activity immediately. Keep submission
+  // locked until the local transcript and queue have finished saving.
+  const settlingStop=stopping && display.at(-1)?.turnOutcome?.status==="interrupted";
+  function runLocalCommand(command: LocalAction) {
+    switch (command) {
+      case 'map': dock.show('map',undefined,conversationId); return
+      case 'import': setInitialDataInput(null); setDataInputOpen(true); return
+      case 'sources': dock.show('sources',undefined,conversationId); return
+      case 'tasks': dock.show('tasks',undefined,conversationId); return
+      case 'new': void newChat(workspace?.directory); return
+      case 'compact': {
+        if (sending.current || busy || stopping || pendingId || nativeRun || queuedInputs.length ||
+            codexRequest || gisInstallRequest || displayRef.current.some(item=>item.userInput?.status==='pending')) {
+          return t('当前有未完成的请求，处理完再压缩上下文。')
+        }
+        const result=compactEarlierTurns(session.get<AgentMessage[]>('messages',[]))
+        if (!result) return t('暂无可压缩的早期对话，最近一轮已保留。')
+        // The native history has its own persistent index. Change its revision
+        // only here, never on load, tab switches or ordinary automatic trimming.
+        session.set('contextRevision',crypto.randomUUID())
+        setMessages(result.messages)
+        setContextCompressed(true)
+        contextCompressedRef.current=true
+        setCodexContext(null)
+        setChatRecords(chats=>chats.map(chat=>chat.conversationId===conversationId ? {...chat,...session.snapshot()} : chat))
+        return flushLocalState().then(()=>t('已在本机压缩上下文，{0} → {1} 字符。聊天记录和任务已保留。',{
+          0:result.before.toLocaleString(getLocale()),1:result.after.toLocaleString(getLocale())
+        })).catch(()=>t('已压缩本次上下文，但未能保存。请检查本机存储。'))
+      }
+    }
+  }
+  const composerModels: PromptModel[] = [{ value: modelValue("hosted", "hosted"), label: t("GeoD 托管"), shortLabel: t("GeoD 托管"), disabled: !codexAvailable || busy || aiModels.loading }, ...availableAIChannels(aiModels.list).flatMap(channel => channel.models.map(model => ({ value: modelValue(channel.id, model.id), label: `${channel.name} · ${model.name}${channel.id.startsWith("sponsor:") ? ` · ${t("赞助")}` : ""}`, shortLabel: channel.id.startsWith("sponsor:") ? `${model.name} · ${t("赞助")}` : model.name, disabled: busy || aiModels.loading || !codexAvailable }))), ...(aiModels.selection.channelId !== "hosted" && !availableAIChannels(aiModels.list).some(c => c.id === aiModels.selection.channelId && c.models.some(m => m.id === aiModels.selection.modelId)) ? [{ value: modelValue(aiModels.selection.channelId, aiModels.selection.modelId), label: t(!SPONSORED_CHANNELS_VISIBLE&&aiModels.selection.channelId.startsWith("sponsor:")?"已保存的模型 · 请选择":"原模型不可用 · 请选择"), shortLabel: t(!SPONSORED_CHANNELS_VISIBLE&&aiModels.selection.channelId.startsWith("sponsor:")?"已保存的模型":"模型不可用"), disabled: true }] : []), { value: "manage-models", label: t("模型与渠道…"), icon: <Bot size={15}/> }, { value: "legacy", label: t("GeoD 托管 · 兼容引擎"), disabled: busy }];
+  const composerModel = engine === "legacy" ? "legacy" : modelValue(aiModels.selection.channelId, aiModels.selection.modelId);
+  const statusTokens=codexContext ? codexContext.inputTokens+codexContext.outputTokens : null
+  const contextLabel=engine==='codex'
+    ? statusTokens!==null ? statusTokens.toLocaleString(getLocale())+' / '+(codexContext?.modelContextWindow?.toLocaleString(getLocale())??'—')+' tokens'
+      : contextCompressed?t('已压缩，等待下一次请求'):t('等待首次模型请求')
+    : t('{0} / {1} 字符',{0:contextUsage.sentChars.toLocaleString(getLocale()),1:MAX_CONTEXT_CHARS.toLocaleString(getLocale())})
+
   const composer = <>
     {documentPasswordRequest&&<DocumentPasswordDialog key={documentPasswordRequest.id} request={documentPasswordRequest}/>}
     {audioSetupOpen&&<AudioSetupDialog hasFiles={pendingAudioFiles.length>0} onClose={()=>setAudioSetupOpen(false)} onReady={()=>{setAudioSetupOpen(false);const files=pendingAudioFiles;setPendingAudioFiles([]);if(files.length)void attachAudio(files).catch(cause=>setError(errorMessage(cause)));}}/>}
     {reviewAudio&&<AudioTranscriptDialog conversationId={conversationId} file={reviewAudio} onClose={()=>setReviewAudio(null)} onSaved={updated=>setDocuments(current=>current.map(file=>file.id===updated.id?updated:file))}/>}
     <SqlConnectionDialog open={Boolean(sqlAuthentication)} conversationId={conversationId} initial={sqlAuthentication} onSaved={value=>finishSqlAuthentication(value)} onOpenChange={value=>{if(!value&&sqlResolve.current)finishSqlAuthentication({error:{code:"INPUT_CANCELLED",message:"数据库认证已取消"}});}}/>
-    <DataInputPanel key={conversationId} open={dataInputOpen} initialRequest={initialDataInput} initialConnection={connectionAuthentication} onConnection={connectionAuthentication ? value => finishConnectionAuthentication({ connection: { id: value.connection.id, name: value.connection.name }, layers: value.layers, tables: value.tables, mcp: value.mcp, readOnly: true }) : undefined} onOpenChange={value => { setDataInputOpen(value); if (!value) { setInitialDataInput(null); if (connectionResolve.current) finishConnectionAuthentication({ error: { code: "INPUT_CANCELLED", message: "数据库认证已取消" } }); } }} conversationId={conversationId} onBoundary={found => { void attachRange(found).catch(cause => setError(errorMessage(cause))); }} />
+    <DataInputPanel onDraw={()=>dock.show("map",undefined,conversationId)} key={conversationId} open={dataInputOpen} initialRequest={initialDataInput} initialConnection={connectionAuthentication} onConnection={connectionAuthentication ? value => finishConnectionAuthentication({ connection: { id: value.connection.id, name: value.connection.name }, layers: value.layers, tables: value.tables, mcp: value.mcp, readOnly: true }) : undefined} onOpenChange={value => { setDataInputOpen(value); if (!value) { setInitialDataInput(null); if (connectionResolve.current) finishConnectionAuthentication({ error: { code: "INPUT_CANCELLED", message: "数据库认证已取消" } }); } }} conversationId={conversationId} onBoundary={attachRange} />
     <BoundaryPicker items={savedBoundaries} active={boundary} disabled={busy || !!pendingId} onSelect={async id => { await attachRange(await api.boundariesGet(conversationId, id)); }} onCombine={async ids => { await attachRange(await api.boundariesCombine(conversationId, ids)); }} onClear={() => { boundaryRef.current = null; setBoundary(null); }} onError={cause => setError(errorMessage(cause))}/>
     <MessageQueue items={queuedInputs} paused={queuePaused} sendingId={queueSendingId} canSendNow={!stopping&&(!nativeRun||busy)} onSendNow={item=>void sendQueuedNow(item)} onRemove={id=>changeQueue(chat=>({...chat,queuedInputs:chat.queuedInputs?.filter(item=>item.id!==id||queueLocked(item))}))} onPausedChange={paused=>changeQueue(chat=>({...chat,queuePaused:paused}))} onEdit={(id,text)=>changeQueue(chat=>({...chat,queuedInputs:chat.queuedInputs?.map(item=>item.id===id?editQueuedInput(item,text):item)}))} onMove={moveQueuedInput} onCheck={item=>void checkQueuedDelivery(item)} onEditDraft={(id,text)=>changeQueue(chat=>({...chat,queuedInputs:chat.queuedInputs?.map(item=>item.id===id&&!queueLocked(item)?{...item,editDraft:text}:item)}))}/>
     <div className="agent-composer">
@@ -1861,35 +2033,55 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
       <div className="composer-images"><ImageAttachments images={images} onRemove={id=>setImages(current=>current.filter(image=>image.id!==id))}/>{imagesBusy&&<small role="status">{t("正在添加图片…")}</small>}</div>
       <div className="composer-documents"><DocumentAttachments documents={documents} onReview={setReviewAudio} onRemove={busy?undefined:id=>{setDocuments(current=>current.filter(file=>file.id!==id));void api.documentAttachmentDiscard(conversationId,id).catch(cause=>setError(errorMessage(cause)));}}/>{documentsBusy&&(audioBusy?<div className="composer-audio-status" role="status"><Loader2 size={14} className="animate-spin"/><span>{t("正在本机转写音频…")}</span><Button variant="ghost" size="sm" onClick={()=>audioCancels.current.get(conversationId)?.()}>{t("取消转写")}</Button></div>:<small role="status">{t("正在读取文档…")}</small>)}</div>
       {aiModels.error && <div className="ai-channel-error" role="alert"><CircleAlert size={15}/><span>{aiModels.error}</span><Button variant="ghost" size="sm" onClick={() => onMainViewChange("models")}>{t("检查模型配置")}</Button></div>}
+      <ModelMigrationNotice notice={aiModels.selection.notice} onDismiss={()=>void aiModels.dismissNotice()}/>
+      <NativeChatViewTabContext value={{tabId:threadTab(conversationId),worktreeId:"geo",conversation:conversationId}}>
       <PromptInput
         key={conversationId}
         value={draft}
         onValueChange={setDraft}
         hasAttachments={images.length>0||documents.length>0}
         onSubmit={value => void send(value)}
-        models={[{ value: modelValue("hosted", "hosted"), label: t("GeoD 托管"), shortLabel: t("GeoD 托管"), disabled: !codexAvailable || busy || aiModels.loading }, ...availableAIChannels(aiModels.list).flatMap(channel => channel.models.map(model => ({ value: modelValue(channel.id, model.id), label: `${channel.name} · ${model.name}${channel.id.startsWith("sponsor:") ? ` · ${t("赞助")}` : ""}`, shortLabel: channel.id.startsWith("sponsor:") ? `${model.name} · ${t("赞助")}` : model.name, disabled: busy || aiModels.loading || !codexAvailable }))), ...(aiModels.selection.channelId !== "hosted" && !availableAIChannels(aiModels.list).some(c => c.id === aiModels.selection.channelId && c.models.some(m => m.id === aiModels.selection.modelId)) ? [{ value: modelValue(aiModels.selection.channelId, aiModels.selection.modelId), label: t(!SPONSORED_CHANNELS_VISIBLE&&aiModels.selection.channelId.startsWith("sponsor:")?"已保存的模型 · 请选择":"原模型不可用 · 请选择"), shortLabel: t(!SPONSORED_CHANNELS_VISIBLE&&aiModels.selection.channelId.startsWith("sponsor:")?"已保存的模型":"模型不可用"), disabled: true }] : []), { value: "manage-models", label: t("模型与渠道…"), icon: <Bot size={15}/> }, { value: "legacy", label: t("GeoD 托管 · 兼容引擎"), disabled: busy }]}
-        model={engine === "legacy" ? "legacy" : modelValue(aiModels.selection.channelId, aiModels.selection.modelId)}
+        commands={{
+          visible:conversationVisible, startPage:emptyConversation,
+          run:runLocalCommand,
+          skills:async()=> (await api.extensionsList()).skills,
+          manageSkills:()=>dock.show("extensions",undefined,conversationId),
+          status:<dl>
+            <dt>{t("当前模型")}</dt><dd>{composerModels.find(item=>item.value===composerModel)?.label??"—"}</dd>
+            <dt>{t("上下文用量")}</dt><dd>{contextLabel}</dd>
+            <dt>{hub.quota.legacyQuota?t("Token 配额"):t("GeoD 可用额度")}</dt><dd>{hub.quota.amount}</dd>
+          </dl>
+        }}
+        models={composerModels}
+        model={composerModel}
         onModelChange={value => { if (value === "manage-models") { onMainViewChange("models"); return; } if (value === "legacy") { changeEngine(value); return; } if (busy || aiModels.loading) return; const [channelId, modelId] = JSON.parse(value) as string[]; void aiModels.select(channelId, modelId).then(() => { changeEngine("codex"); setCodexContext(null); }).catch(cause => setError(errorMessage(cause))); }}
-        loading={busy && (engine === "codex" || !!codexRequest)}
+        loading={busy && !settlingStop && (engine === "codex" || !!codexRequest)}
         stopping={stopping}
         allowSteer={engine === "codex" && !!codexRun.current}
         loadingSubmitLabel="加入消息队列"
         onStop={!stopping && (engine === "codex" || codexRequest) ? () => void stopReply() : undefined}
         onPaste={pasteIntoComposer}
-        placeholder={t("描述需求，添加图片、数据网址或矢量范围")}
+        placeholder={t("描述需求、添加数据，或输入 / 查看命令")}
         aria-label={t("发送给 GeoD Agent")}
-        disabled={imagesBusy || documentsBusy || aiModels.loading || (engine !== "codex" && busy) || (!!pendingId && !busy) || !workspace || status.state !== "connected"}
+        disabled={restoringBoundary || imagesBusy || documentsBusy || aiModels.loading || (engine !== "codex" && busy) || (!!pendingId && !busy) || !workspace || status.state !== "connected"}
         minRows={2}
         maxRows={6}
         className="geod-prompt-input"
-        actions={[{value:"image",label:"添加图片",description:"截图、照片或图表",icon:<Plus size={17}/>,disabled:engine!=="codex"||imagesBusy},{value:"document",label:"添加文档或扫描件",description:"PDF、Office、文本或扫描图片",icon:<File size={17}/>,disabled:engine!=="codex"||documentsBusy},{value:"audio",label:"添加音频",description:"音频文件，在本机转写成文字",icon:<AudioLines size={17}/>,disabled:engine!=="codex"||documentsBusy},{value:"audio-settings",label:"音频转写设置",icon:<Settings size={17}/>},{value:"data",label:"添加数据范围",description:"矢量文件、在线数据或数据库",icon:<MapTrifold size={17}/>}]}
-        onAction={action=>{if(action==="image")imageFileInput.current?.click();else if(action==="document")documentFileInput.current?.click();else if(action==="audio")audioFileInput.current?.click();else if(action==="audio-settings"){setPendingAudioFiles([]);setAudioSetupOpen(true);}else{setInitialDataInput(null);setDataInputOpen(true);}}}
+        actions={[
+          {group:"文件",value:"image",label:"添加图片",icon:<ImageIcon size={17}/>,disabled:engine!=="codex"||imagesBusy},
+          {group:"文件",value:"document",label:"文档或扫描件",icon:<File size={17}/>,disabled:engine!=="codex"||documentsBusy},
+          {group:"文件",value:"audio",label:"音频转写",icon:<AudioLines size={17}/>,disabled:engine!=="codex"||documentsBusy},
+          {group:"文件",value:"audio-settings",label:"音频转写设置",icon:<Settings size={17}/>},
+          {group:"地理范围",value:"data",label:"添加范围",description:"文件、在线数据、数据库或地图绘制",icon:<FolderInput size={17}/>},
+          {group:"地理范围",value:"map",label:"地图选范围",icon:<MapTrifold size={17}/>},
+        ]}
+        onAction={action=>{if(action==="image")imageFileInput.current?.click();else if(action==="document")documentFileInput.current?.click();else if(action==="audio")audioFileInput.current?.click();else if(action==="map")runLocalCommand("map");else if(action==="audio-settings"){setPendingAudioFiles([]);setAudioSetupOpen(true);}else runLocalCommand("import");}}
         toolbarContent={<div className="composer-controls">
           <MorphPopover open={permissionMenuOpen} onOpenChange={setPermissionMenuOpen}>
             <MorphPopoverTrigger>
               <button type="button" className={`composer-permission-trigger${workspace?.permission === "fullAccess" ? " full-access" : ""}`} disabled={!workspace || busy} aria-label={t("工作区权限：{0}，点击切换", {"0": workspace?.permission === "fullAccess" ? "完全访问" : "每次确认"})}>
                 {workspace?.permission === "fullAccess" ? <ShieldCheck size={16} /> : <ShieldAlert size={16} />}
-                <span>{workspace?.permission === "fullAccess" ? t("完全访问") : t("每次确认")}</span><ChevronDown size={14} />
+                <span data-permission-label>{workspace?.permission === "fullAccess" ? t("完全访问") : t("每次确认")}</span><ChevronDown size={14} />
               </button>
             </MorphPopoverTrigger>
             <MorphPopoverContent side="top" align="start" className="composer-permission-menu">
@@ -1898,21 +2090,47 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
               <button type="button" aria-pressed={workspace?.permission === "fullAccess"} onClick={() => { setPermissionMenuOpen(false); void changePermission("fullAccess"); }}><ShieldAlert size={17} /><span><b>{t("完全访问")}</b><small>{t("允许 Agent 在当前工作区执行操作")}</small></span></button>
             </MorphPopoverContent>
           </MorphPopover>
-          <ContextWindow accountId={accountId} conversationId={conversationId} usage={contextUsage} compressedBefore={contextCompressed} lastInputTokens={lastInputTokens} codex={engine === "codex" ? { usage: codexContext } : undefined} />
         </div>}
+        contextAction={<ContextWindow accountId={accountId} conversationId={conversationId} usage={contextUsage} compressedBefore={contextCompressed} lastInputTokens={lastInputTokens} codex={engine === "codex" ? { usage: codexContext } : undefined} />}
       />
+      </NativeChatViewTabContext>
     </div>
   </>;
-  return <><aside className="conversation-sidebar" aria-label={t("按工作区组织的对话列表")}>
-    <div className="conversation-sidebar-head">
-      <UiTooltip content={t("新对话")} side="right"><Button aria-label={t("新对话")} className="sidebar-new-chat" variant="ghost" size="sm" whileHover={undefined} onClick={() => { onMainViewChange("conversation"); if (accountId) void newChat(); }} disabled={creatingConversation}><NewChat size={17} />{t("新对话")}</Button></UiTooltip>
-      <UiTooltip content={t("定时任务")} side="right"><Button aria-label={t("定时任务")} className="sidebar-schedules" aria-current={mainView === "schedules" ? "page" : undefined} variant="ghost" size="sm" whileHover={undefined} onClick={() => onMainViewChange("schedules")}><Clock3 size={17}/>{t("定时任务")}</Button></UiTooltip>
-      <UiTooltip content={t("图源管理")} side="right"><Button aria-label={t("图源管理")} className={`sidebar-source ${mainView === "sources" ? "active" : ""}`} aria-current={mainView === "sources" ? "page" : undefined} variant="ghost" size="sm" whileHover={undefined} onClick={() => onOpenSources()}><MapTrifold size={17} />{t("图源管理")}</Button></UiTooltip>
-      <UiTooltip content={t("模型与渠道")} side="right"><Button aria-label={t("模型与渠道")} className="sidebar-models" aria-current={mainView === "models" ? "page" : undefined} variant="ghost" size="sm" whileHover={undefined} onClick={() => onMainViewChange("models")}><Bot size={17}/>{t("模型与渠道")}</Button></UiTooltip>
-      <UiTooltip content={t("技能与连接器")} side="right"><Button aria-label={t("技能与连接器")} className={`sidebar-extensions ${extensionStoreOpen ? "active" : ""}`} variant="ghost" size="sm" whileHover={undefined} aria-current={extensionStoreOpen ? "page" : undefined} onClick={() => onMainViewChange("extensions")}><PuzzlePiece size={17} />{t("技能与连接器")}</Button></UiTooltip>
-      <UiTooltip content={t("添加工作区")} side="right"><Button aria-label={t("添加工作区")} className="workspace-create" variant="ghost" size="sm" whileHover={undefined} onClick={() => void addWorkspace()} disabled={busy || !accountId}><FolderPlus size={17} />{t("添加工作区")}</Button></UiTooltip>
-    </div>
-    <div className="conversation-list"><div className="workspace-list-heading"><span>{t("工作区 ")}{directories.length}</span><UiTooltip content={t("搜索会话 · Ctrl+K")}><button type="button" className="conversation-history-trigger" aria-label={t("搜索会话")} onClick={()=>setHistoryOpen(true)}><Search size={15}/></button></UiTooltip></div>{directories.map(directory => {
+  const chatHeading = currentChat ? chatTitle(currentChat) : t("新对话");
+  const waitingForUser = display.some(m=>m.userInput?.status==="pending") || !!codexRequest || !!gisInstallRequest;
+  const unreadReply = !!currentChat && conversationActivity(currentChat,busy)==="unread";
+  const workspaceTitle = workspace?.directory ? workspaceLabel(workspace.directory) : "";
+  const canFork = engine==="codex" && display.some(m=>m.role==="assistant"&&m.phase!=="progress") && !busy && !pendingId && !!workspace;
+  const directory=workspace?.directory??currentChat?.workspaceDirectory??null;
+  const available=hub.available
+  const backgroundNotice=hub.backgroundNotice?.job && (
+    planIds.includes(hub.backgroundNotice.job.planId) ||
+    display.some(m=>m.backgroundJob?.jobId===hub.backgroundNotice?.job?.jobId)
+  ) ? hub.backgroundNotice : null
+  useDockLayoutEffect(()=>{
+    if(!focused)return;
+    dock.setInfo({id:conversationId,title:chatHeading,busy,waiting:waitingForUser,unread:unreadReply,workspace:workspaceTitle,directory,available});
+  },[focused,dock.setInfo,conversationId,chatHeading,busy,waitingForUser,unreadReply,workspaceTitle,directory,available]);
+  useDockLayoutEffect(()=>{
+    if(!focused)return;
+    dock.actions.current={
+      select:id=>{const record=chatRecordsRef.current.find(chat=>!chat.archived&&chat.conversationId===id);if(record)selectChat(record);},
+      newChat:(beside,target)=>{if(accountId&&!creatingConversation)void newChat(undefined,!!beside||!!target,beside,target);},
+      history:()=>{dock.setOverlay(false);setHistoryOpen(true);},
+      addWorkspace:()=>{if(!busy&&accountId)void addWorkspace();},
+      fork:canFork?()=>void forkChat():undefined
+    };
+    return ()=>{dock.actions.current=null;};
+  });
+  const listRef=useRef<HTMLDivElement>(null);
+  useDockLayoutEffect(()=>{
+    if(focused&&listRef.current)listRef.current.scrollTop=hub.sidebarScroll.current;
+  },[focused,hub.sidebarScroll]);
+  return <>{focused&&<aside className="conversation-sidebar" aria-label={t("按工作区组织的对话列表")}>
+    <NavigationRail creating={creatingConversation||!accountId}/>
+    <div className="geo-sidebar-list">
+    <WorkspaceHeading canAdd={!busy&&!!accountId} count={directories.length}/>
+    <div className="conversation-list" ref={listRef} onScroll={event=>{hub.sidebarScroll.current=event.currentTarget.scrollTop}}>{directories.map(directory => {
       const collapsed = closedGroups.includes(directory);
       const chats = orderedConversations(chatRecords.filter(chat => !chat.archived&&groupDirectory(chat) === directory));
       const visible=chats.slice(0,visibleConversations[directory]??20);
@@ -1923,57 +2141,83 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
           <UiTooltip content={displayPath(directory)} side="right" align="start">
             <button type="button" className="workspace-collapse" aria-label={`${collapsed ? "展开" : "收起"}${workspaceLabel(directory)}`} aria-description={displayPath(directory)} aria-expanded={!collapsed} onClick={() => setClosedGroups(current => current.includes(directory) ? current.filter(item => item !== directory) : [...current, directory])}>{collapsed ? <Folder size={16} aria-hidden="true" /> : <FolderOpen size={16} aria-hidden="true" />}<span>{workspaceLabel(directory)}</span><em>{chats.length}</em></button>
           </UiTooltip>
-          <MorphPopover open={workspaceMenu === directory} onOpenChange={next => setWorkspaceMenu(next ? directory : null)}>
-            <MorphPopoverTrigger><button type="button" className="workspace-more" aria-label={t("{0}的更多操作", {"0": workspaceLabel(directory)})} disabled={busy}><DotsThree size={19} /></button></MorphPopoverTrigger>
-            <MorphPopoverContent side="bottom" align="end" radius={10} className="workspace-menu">
-              <button type="button" onClick={() => void openWorkspaceFolder(chats[0].conversationId)}><FolderOpen size={17} />{t("打开文件夹")}</button>
-              <button type="button" onClick={() => { setWorkspaceMenu(null); setRenameDirectory(directory); setRenameDraft(workspaceLabel(directory)); }}><PencilSimple size={17} />{t("重命名")}</button>
-              <button type="button" className="workspace-menu-remove" disabled={directory === defaultWorkspaceDirectory || directory === "默认工作区"} onClick={() => { setWorkspaceMenu(null); setRemoveDirectory(directory); }}><Trash size={17} />{t("从列表中移除")}</button>
-            </MorphPopoverContent>
-          </MorphPopover>
+          <WorkspaceMenu.Root modal={false} open={workspaceMenu===directory} onOpenChange={next=>setWorkspaceMenu(next?directory:null)}>
+            <WorkspaceMenu.Trigger type="button" className="workspace-more" aria-label={t("{0}的更多操作", {"0": workspaceLabel(directory)})}><DotsThree size={18}/></WorkspaceMenu.Trigger>
+            <WorkspaceMenu.Portal><WorkspaceMenu.Content className="dock-menu geo-row-menu" align="end" sideOffset={5} collisionPadding={8}>
+              <WorkspaceMenu.Label title={workspaceLabel(directory)}>{workspaceLabel(directory)}</WorkspaceMenu.Label>
+              <WorkspaceMenu.Item disabled={!chats[0]} onSelect={()=>{if(chats[0])void openWorkspaceFolder(chats[0].conversationId)}}><FolderOpen/>{t("打开文件夹")}</WorkspaceMenu.Item>
+              <WorkspaceMenu.Item onSelect={()=>{setRenameDirectory(directory);setRenameDraft(workspaceLabel(directory))}}><PencilSimple/>{t("修改显示名称")}</WorkspaceMenu.Item>
+              <WorkspaceMenu.Separator/>
+              <WorkspaceMenu.Item disabled={busy || chats.some(chat=>runningIds.includes(chat.conversationId)) || directory===defaultWorkspaceDirectory || directory==="默认工作区"} onSelect={()=>setRemoveDirectory(directory)}>
+                <Trash/>{t("从列表中移除")}
+              </WorkspaceMenu.Item>
+            </WorkspaceMenu.Content></WorkspaceMenu.Portal>
+          </WorkspaceMenu.Root>
           <UiTooltip content={t("在此工作区新建对话")} side="right">
             <button type="button" className="workspace-add" aria-label={t("在{0}新建对话", {"0": workspaceLabel(directory)})} disabled={creatingConversation || !accountId} onClick={() => void newChat(directory === "默认工作区" ? defaultWorkspaceDirectory || undefined : directory)}><Plus size={15} /></button>
           </UiTooltip>
         </div>
         <motion.div className="workspace-conversations" role="group" aria-label={t("{0}的会话", {"0": workspaceLabel(directory)})} aria-hidden={collapsed} inert={collapsed} initial={false} animate={{ height: collapsed ? 0 : "auto", opacity: collapsed ? 0 : 1 }} transition={{ height: { duration: reduceMotion ? 0 : .22, ease: [.22, 1, .36, 1] }, opacity: { duration: reduceMotion ? 0 : .16 } }}>
-          {visible.map(chat => <ConversationRow key={chat.conversationId} chat={chat} active={mainView==="conversation"&&chat.conversationId===conversationId} running={runningIds.includes(chat.conversationId)} time={chatTime(chat,clock)} onSelect={()=>selectChat(chat)} onAction={action=>void conversationAction(chat,action).catch(cause=>setError(errorMessage(cause)))}/>)}
+          {visible.map(chat => <ConversationRow key={chat.conversationId} chat={chat} active={conversationVisible&&chat.conversationId===conversationId} running={runningIds.includes(chat.conversationId)} time={chatTime(chat,clock)} onSelect={()=>selectChat(chat)}
+            onBeside={chat.conversationId!==conversationId&&groupDirectory(chat)===hub.directory?()=>selectChat(chat,dock.focus):undefined}
+            onAction={action=>void conversationAction(chat,action).catch(cause=>setError(errorMessage(cause)))}/>)}
           {chats.length>visible.length&&<button type="button" className="conversation-load-more" onClick={()=>setVisibleConversations(current=>({...current,[directory]:(current[directory]??20)+20}))}>{t("加载更多")}</button>}
         </motion.div>
       </div>;
     })}</div>
     {legacyImportReady && <div className="conversation-legacy-import"><p>{t("发现旧版未归属账号的本机对话。")}</p><button type="button" onClick={importOlderChats} disabled={busy}>{t("导入到当前账号")}</button></div>}
-    <AccountMenu open={accountMenuOpen} onOpenChange={setAccountMenuOpen} connected={status.state === "connected"} userId={status.userId} profile={auth.profile} profileError={auth.profileError} onProfileRefresh={auth.refreshProfile} usage={usage} busy={busy||runningIds.length>0} theme={theme} onModels={() => onMainViewChange("models")} onNetwork={onOpenNetwork} onCache={onOpenCache} onTheme={onToggleTheme} onLogout={() => void logout()} telemetryEnabled={downloadTelemetry.enabled} onTelemetry={downloadTelemetry.toggle} telemetryDiagnostic={downloadTelemetry.diagnostic} telemetryError={downloadTelemetry.error} telemetryBusy={downloadTelemetry.busy} activityEnabled={activityTelemetry.enabled} activityReady={activityTelemetry.ready} activityBusy={activityTelemetry.busy} onActivity={activityTelemetry.toggle}/>
-  </aside><section className={`agent-panel agent-primary ${emptyConversation ? "agent-start" : ""}`} aria-label={t("GeoD Agent 智能助手")} hidden={mainView !== "conversation"}>
-    <div className="agent-header"><strong>{currentChat?chatTitle(currentChat):t("新对话")}</strong>{engine==="codex"&&display.some(m=>m.role==="assistant"&&m.phase!=="progress")&&<UiTooltip content={t("复制已完成的对话，创建独立分支")}><Button variant="ghost" size="icon" aria-label={t("创建会话分支")} disabled={busy||!!pendingId||!workspace} onClick={()=>void forkChat()}><GitBranch size={16}/></Button></UiTooltip>}</div>
-    {status.state==='connected'&&downloadTelemetry.diagnostic?.noticePending===true&&<DownloadConsentNotice busy={downloadTelemetry.busy||activityTelemetry.busy} downloadEnabled={downloadTelemetry.diagnostic.diagnosticsEnabled===true} activityEnabled={activityTelemetry.ready?activityTelemetry.enabled:null} onAcknowledge={downloadTelemetry.acknowledge} onDisable={async()=>{const saved=await Promise.all([downloadTelemetry.decide(false),activityTelemetry.set(false)]);if(saved.every(Boolean))await downloadTelemetry.acknowledge();else setError(t('统计设置未全部保存，请在账号菜单确认开关状态。'));}}/>}
+    </div>
+    <SidebarFooter>
+    <AccountMenu quota={hub.quota} open={accountMenuOpen} onOpenChange={setAccountMenuOpen} connected={status.state === "connected"} userId={status.userId} profile={auth.profile} profileError={auth.profileError} onProfileRefresh={auth.refreshProfile} usage={usage} busy={busy||runningIds.length>0} theme={theme} onModels={() => onMainViewChange("models")} onTheme={onToggleTheme} onLogout={() => void logout()} privacy={{download:downloadTelemetry, activity:activityTelemetry}}/>
+    </SidebarFooter>
+  </aside>}<GeoPane tab="conversation" owner={conversationId}>
+  <section data-native-chat-root="" className={`agent-panel agent-primary ${emptyConversation ? "agent-start" : ""}`} aria-label={t("GeoD Agent 智能助手")}>
+    {focused&&status.state==='connected'&&downloadTelemetry.diagnostic?.noticePending===true&&<DownloadConsentNotice busy={downloadTelemetry.busy||activityTelemetry.busy} downloadEnabled={downloadTelemetry.diagnostic.diagnosticsEnabled===true} activityEnabled={activityTelemetry.ready?activityTelemetry.enabled:null} onAcknowledge={downloadTelemetry.acknowledge} onDisable={async()=>{const saved=await Promise.all([downloadTelemetry.decide(false),activityTelemetry.set(false)]);if(saved.every(Boolean))await downloadTelemetry.acknowledge();else setError(t('统计设置未全部保存，请在账号菜单确认开关状态。'));}}/>}
+    {focused&&hub.error&&<div className="agent-error" role="alert"><CircleAlert size={16}/>{localize(hub.error)}</div>}
     {error && <div className="agent-error" role="alert"><CircleAlert size={16} />{localize(error)}</div>}
     {accountId&&conversationId&&<HistoryRecovery key={`${accountId}:${conversationId}`} conversationId={conversationId} planIds={[...new Set([...planIds,...currentChat?.unavailablePlanIds??[]])]} expectedDirectory={currentChat?.workspaceDirectory} problem={historyProblem} onRecheck={()=>checkHistory()} onTasks={()=>onTaskGroupSelect(planIdsRef.current)}/>}
     {(status.error || auth.error) && <div className="agent-error" role="alert"><CircleAlert size={16} />{localize(status.error || auth.error)}</div>}
-    {emptyConversation ? <div className="agent-start-screen"><div className="agent-start-content"><div className="agent-start-heading"><h1>{t("需要什么地理数据？")}</h1><p>{t("影像、矢量或三维数据，描述范围和用途即可。")}</p></div>{composer}</div></div> : desktopAvailable && status.state === "connected" && <>
-      <ChatTranscript onTokenUsage={saveTurnTokenUsage} openInputId={openInputId} onOpenInput={setOpenInputId} onInputReply={replyToInput} onInputDraft={updateInputDraft} canAnswerInput={id=>{const request=displayRef.current.find(item=>item.id===id)?.userInput;if(request?.resolution?.kind==='existingPlanCrs'&&inputOrigin(displayRef.current,[...displayRef.current].reverse().find(m=>m.role==='user')?.id)!==request.userMessageId)return false;return !!request&&(codexRequestResolve.current.has(request.requestId)||!busy&&!sending.current);}} planTitles={planTitles} afterEntry={id => {
+    {!emptyConversation && desktopAvailable && status.state === "connected" && <>
+      <ChatTranscript waiting={waitingForUser} onTokenUsage={saveTurnTokenUsage} openInputId={openInputId} onOpenInput={setOpenInputId} onInputReply={replyToInput} onInputDraft={updateInputDraft} canAnswerInput={id=>{const request=displayRef.current.find(item=>item.id===id)?.userInput;if(request?.resolution?.kind==='existingPlanCrs'&&inputOrigin(displayRef.current,[...displayRef.current].reverse().find(m=>m.role==='user')?.id)!==request.userMessageId)return false;return !!request&&(codexRequestResolve.current.has(request.requestId)||!busy&&!sending.current);}} planTitles={planTitles} afterEntry={id => {
         const group = (planAnchors[id] ?? []).flatMap(planId => {
           const task = ownedTasks.find(item => item.stored.planId === planId);
           return task ? [{ ...task, title: presentations[planId].title }] : [];
         });
         return <TranscriptTaskGroup key={`tasks-${id}`} tasks={group} permission={workspace?.permission} onOpen={onTaskGroupSelect}/>;
-      }} backgroundJobs={backgroundJobs} onOpenJob={id => void openBackgroundJob(id)} conversationId={conversationId} messages={display} busy={busy || extensionApprovalBusy} activeTurnId={codexRun.current} activity={liveActivity} onContinueTurn={()=>{if(!busy&&!pendingId&&!sending.current&&!nativeRun)void send('继续刚才的任务');}} canContinueTurn={!busy&&!pendingId&&!sending.current&&!nativeRun} onReviewSource={draft => onOpenSources(draft, conversationId)} onApproveExtension={proposal => void approveExtension(proposal)} onConfigureExtension={(old,next)=>{displayRef.current=displayRef.current.map(item=>item.extensionProposal?.id===old.id?{...item,content:`已连接 MCP · ${next.name}，等待确认启用`,extensionProposal:next}:item);setDisplay(displayRef.current);void persistQuestionTranscript().catch(cause=>setError(errorMessage(cause)));}}>
-        {codexRequest && <CodexRequestCard key={codexRequest.requestId} request={codexRequest} respond={async value => { await codexRequestResolve.current.get(codexRequest.requestId)?.(value); codexRequestResolve.current.delete(codexRequest.requestId); setCodexRequests(previous => previous.filter(item => item.requestId !== codexRequest.requestId)); if (codexRequest.method === "item/tool/requestUserInput" && !Object.keys((value as {answers?:object})?.answers ?? {}).length) { userInputGate.current.cancelled = true; if (codexRun.current) void api.codexCommand(codexRun.current, { type: "interrupt" }).catch(cause => setError(errorMessage(cause))); } }} />}
-        {gisInstallRequest&&<GisInstallCard key={gisInstallRequest.requestId} request={gisInstallRequest} onInstall={()=>void gisInstallFlow.current.install()} onCancel={cancelGisInstall}/>}
-        <McpRequestQueue conversationId={conversationId} accountId={accountId}/>
+      }} backgroundJobs={backgroundJobs} onOpenJob={id => void openBackgroundJob(id)} conversationId={conversationId} messages={display} busy={(busy && !settlingStop) || extensionApprovalBusy} activeTurnId={codexRun.current} activity={liveActivity} onContinueTurn={()=>{if(!busy&&!pendingId&&!sending.current&&!nativeRun)void send('继续刚才的任务');}} canContinueTurn={!busy&&!pendingId&&!sending.current&&!nativeRun} onReviewSource={draft => onOpenSources(draft, conversationId)} onApproveExtension={proposal => void approveExtension(proposal)} onConfigureExtension={(old,next)=>{displayRef.current=displayRef.current.map(item=>item.extensionProposal?.id===old.id?{...item,content:`已连接 MCP · ${next.name}，等待确认启用`,extensionProposal:next}:item);setDisplay(displayRef.current);void persistQuestionTranscript().catch(cause=>setError(errorMessage(cause)));}} confirmation={<>
+        {codexRequest ? <CodexRequestCard key={codexRequest.requestId} request={codexRequest} respond={async value => { await codexRequestResolve.current.get(codexRequest.requestId)?.(value); codexRequestResolve.current.delete(codexRequest.requestId); setCodexRequests(previous => previous.filter(item => item.requestId !== codexRequest.requestId)); if (codexRequest.method === "item/tool/requestUserInput" && !Object.keys((value as {answers?:object})?.answers ?? {}).length) { userInputGate.current.cancelled = true; if (codexRun.current) void api.codexCommand(codexRun.current, { type: "interrupt" }).catch(cause => setError(errorMessage(cause))); } }} />
+        : gisInstallRequest ? <GisInstallCard key={gisInstallRequest.requestId} request={gisInstallRequest} onInstall={()=>void gisInstallFlow.current.install()} onCancel={cancelGisInstall}/>
+        : <McpRequestQueue key={conversationId} conversationId={conversationId} accountId={accountId}/>}
+      </>}>
         {nativeRun&&!busy&&<div className="agent-recovery-note" role="status"><CircleAlert size={17}/><span>{t('原执行连接已保留，可重新连接查看进度。')}</span><Button variant="ghost" size="sm" onClick={()=>void reconnectNativeRun()}>{t('重新连接')}</Button><Button variant="ghost" size="sm" disabled={stopping} onClick={()=>void stopReply()}>{t('停止原执行')}</Button></div>}
         {pendingId && pendingNeedsReview && !busy && !nativeRun && <div className="agent-recovery-note" role="status"><CircleAlert size={17} /><span>{t("上次请求尚未确认结果，可检查状态后继续。")}</span><Button variant="ghost" size="sm" onClick={checkPending}>{t("检查状态")}</Button></div>}
       </ChatTranscript>
       {backgroundNotice?.job && <div className="background-job-notice" role="status"><span>{t("后台影像任务")}{localize(backgroundStateLabels[backgroundNotice.job.state])}。{backgroundNotice.job.state === "completed" ? t("成果已核验，可在任务面板查看。") : t("可在任务面板查看详情。")}</span><UiTooltip content={t("关闭通知")}><Button variant="ghost" size="icon" aria-label={t("关闭后台任务通知")} onClick={() => setBackgroundNotice(null)}><X size={16}/></Button></UiTooltip></div>}
-      {composer}
     </>}
-  </section>
-    <ConversationHistory open={historyOpen} onOpenChange={setHistoryOpen} chats={chatRecords} currentId={conversationId} runningIds={runningIds} onSelect={selectChat} onAction={(chat,action)=>void conversationAction(chat,action).catch(cause=>setError(errorMessage(cause)))} onImport={importChat}/>
+    {/* Keep one editor host across the first send. Reparenting TipTap drops the
+        selection and can interrupt composition in WebView2. */}
+    <div className={emptyConversation ? "agent-start-screen" : "agent-prompt-area"}>
+      <div className={emptyConversation ? "agent-start-content" : "agent-prompt-group"}>
+        {emptyConversation && <div className="agent-start-heading">
+          <Globe2 size={28} strokeWidth={1.4} aria-hidden="true"/>
+          <h1>{t("需要什么地理数据？")}</h1>
+        </div>}
+        {composer}
+        {emptyConversation && <div className="geo-chat-shortcuts">
+          <button type="button" onClick={()=>dock.show("map",undefined,conversationId)}><MapPinned size={15}/>{t("地图选范围")}</button>
+          <button type="button" onClick={()=>{setInitialDataInput(null);setDataInputOpen(true);}}><FolderInput size={15}/>{t("导入范围")}</button>
+        </div>}
+      </div>
+    </div>
+  </section></GeoPane>
+    {focused&&<>
+    <ConversationHistory onCommands={()=>dock.setPalette(true)} open={historyOpen} onOpenChange={setHistoryOpen} chats={chatRecords} currentId={conversationId} runningIds={runningIds} onSelect={selectChat} onAction={(chat,action)=>void conversationAction(chat,action).catch(cause=>setError(errorMessage(cause)))} onImport={importChat}/>
     {conversationEditor&&<ConversationEditor key={`${conversationEditor.mode}-${conversationEditor.chat.conversationId}`} chat={conversationEditor.chat} mode={conversationEditor.mode} running={runningIds.includes(conversationEditor.chat.conversationId)} onClose={()=>setConversationEditor(null)} onSave={title=>{changeConversation(conversationEditor.chat,{title});setConversationEditor(null);}} onDelete={()=>void deleteConversation(conversationEditor.chat).catch(cause=>setError(errorMessage(cause)))}/>}
     <Dialog.Root open={renameDirectory !== null} onOpenChange={next => { if (!next) setRenameDirectory(null); }}>
       <Dialog.Portal><Dialog.Overlay className="permission-dialog-overlay" /><Dialog.Content className="permission-dialog workspace-edit-dialog">
-        <Dialog.Title>{t("重命名工作区")}</Dialog.Title>
+        <Dialog.Title>{t("修改工作区显示名称")}</Dialog.Title>
         <Dialog.Description>{t("仅修改侧边栏名称，文件夹路径和已有对话不会变化。")}</Dialog.Description>
-        <input autoFocus aria-label={t("工作区名称")} maxLength={64} value={renameDraft} onChange={event => setRenameDraft(event.target.value)} onKeyDown={event => { if (event.key === "Enter") saveWorkspaceName(); }} />
+        <input autoFocus aria-label={t("工作区名称")} maxLength={64} value={renameDraft} onChange={event => setRenameDraft(event.target.value)} onKeyDown={event => { if (event.key === "Enter"&&!event.nativeEvent.isComposing) saveWorkspaceName(); }} />
         <div className="permission-dialog-actions"><Dialog.Close asChild><Button variant="outline">{t("取消")}</Button></Dialog.Close><Button disabled={!renameDraft.trim()} onClick={saveWorkspaceName}>{t("保存名称")}</Button></div>
       </Dialog.Content></Dialog.Portal>
     </Dialog.Root>
@@ -1994,7 +2238,8 @@ export function AgentPanel({ auth, onAccountChange, onBackgroundSnapshots, ledge
         <div className="permission-dialog-actions"><Dialog.Close asChild><Button variant="outline">{t("取消")}</Button></Dialog.Close><Button onClick={() => void confirmFullAccess()} disabled={busy}>{t("确认允许完全访问")}</Button></div>
       </Dialog.Content></Dialog.Portal>
     </Dialog.Root>
-    <ExtensionStorePage active={extensionStoreOpen} conversationId={conversationId} />
-    <SchedulesPage active={mainView === "schedules"} accountId={accountId} conversations={chatRecords.map(chat => ({ conversationId: chat.conversationId, title: chatTitle(chat) }))} currentConversationId={conversationId} onOpenConversation={id => { const chat = chatRecords.find(chat => chat.conversationId === id); if (chat) selectChat(chat); }} onManageDownload={id => { const chat = chatRecords.find(chat => chat.conversationId === id); if (chat) { selectChat(chat); requestScheduleFocus(id); } }}/>
+    <GeoPane tab="extensions"><ExtensionStorePage active={extensionStoreOpen} conversationId={conversationId} /></GeoPane>
+    <GeoPane tab="schedules"><SchedulesPage active={dock.visible("schedules")} accountId={accountId} conversations={chatRecords.map(chat => ({ conversationId: chat.conversationId, title: chatTitle(chat) }))} currentConversationId={conversationId} onOpenConversation={id => { const chat = chatRecords.find(chat => chat.conversationId === id); if (chat) selectChat(chat); }} onManageDownload={id => { const chat = chatRecords.find(chat => chat.conversationId === id); if (chat) { selectChat(chat); requestScheduleFocus(id); } }}/></GeoPane>
+    </>}
   </>;
 }

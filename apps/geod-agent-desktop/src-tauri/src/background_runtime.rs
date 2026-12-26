@@ -14,6 +14,9 @@ use tauri::{AppHandle, Manager, State};
 use tiny_http::{Header, Response, Server, StatusCode};
 use uuid::Uuid;
 
+#[cfg(windows)]
+mod local_pipe;
+
 const PROTOCOL: u32 = 1;
 const MAX_BODY: u64 = 12 * 1024 * 1024;
 pub(crate) static STOPPING: AtomicBool = AtomicBool::new(false);
@@ -40,6 +43,37 @@ fn credential(dir: &Path) -> Result<keyring::Entry, Value> {
         .map_err(|_| failure("BACKGROUND_CREDENTIAL", "无法访问本机后台凭据"))
 }
 fn failure(code: &str, message: &str) -> Value { json!({"code":code,"message":message}) }
+
+// A status probe can time out while other desks are reading large results.
+// A busy lease is evidence that starting a second worker would be unsafe.
+// A stale endpoint/lock file by itself is not evidence of a running worker.
+fn companion_holds_lease(dir: &Path) -> bool {
+    let Ok(lock) = OpenOptions::new().read(true).write(true).open(dir.join("background.lock")) else {
+        return false;
+    };
+    match lock.try_lock_exclusive() {
+        Ok(()) => false, // Dropping the probe releases our temporary lock.
+        Err(error) => error.kind() == std::io::ErrorKind::WouldBlock ||
+            error.raw_os_error() == fs2::lock_contended_error().raw_os_error(),
+    }
+}
+
+// Each desk watches its own schedules and task events. Share only the TCP
+// pool for loopback reads/writes, never an endpoint, credential or result.
+// Request timeouts remain per command; no retry policy is added here.
+fn rpc_client() -> Result<&'static reqwest::blocking::Client, Value> {
+    static CLIENT: OnceLock<reqwest::blocking::Client> = OnceLock::new();
+    if let Some(client) = CLIENT.get() { return Ok(client); }
+    let client = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
+        .pool_max_idle_per_host(8)
+        .pool_idle_timeout(Duration::from_secs(15))
+        .build()
+        .map_err(|_| failure("BACKGROUND_OFFLINE", "无法连接本机后台"))?;
+    Ok(CLIENT.get_or_init(|| client))
+}
 
 fn lifecycle_restricted() -> bool {
     #[cfg(windows)] unsafe {
@@ -87,20 +121,24 @@ impl BackgroundClient {
         if endpoint.protocol != PROTOCOL { return Err(failure("BACKGROUND_VERSION", "后台版本需要更新")); }
         let token = credential(&self.dir)?.get_password()
             .map_err(|_| failure("BACKGROUND_CREDENTIAL", "本机后台凭据不可用"))?;
-        let client = reqwest::blocking::Client::builder().no_proxy()
-            .redirect(reqwest::redirect::Policy::none()).timeout(timeout).build()
-            .map_err(|_| failure("BACKGROUND_OFFLINE", "无法连接本机后台"))?;
-        let response = client.post(format!("http://127.0.0.1:{}/rpc", endpoint.port))
-            .bearer_auth(token).json(&json!({"command":command,"args":args})).send()
+        let body=serde_json::to_vec(&json!({"command":command,"args":args}))
+            .map_err(|_|failure("BACKGROUND_INPUT","后台参数无效"))?;
+        if body.len() as u64>MAX_BODY {return Err(failure("BACKGROUND_INPUT","后台请求过大"));}
+        #[cfg(windows)]
+        if endpoint.fingerprint==fingerprint() {
+            if let Some(response)=local_pipe::request(endpoint.clone(),format!("Bearer {token}"),body.clone(),timeout) {
+                return response;
+            }
+        }
+        let response = rpc_client()?.post(format!("http://127.0.0.1:{}/rpc", endpoint.port))
+            .timeout(timeout)
+            .bearer_auth(token).header("content-type","application/json").body(body).send()
             .map_err(|_| failure("BACKGROUND_UNCERTAIN", "后台连接已中断，请重新打开应用核对任务状态后继续"))?;
         let status = response.status();
         let mut bytes=Vec::new();
         response.take(MAX_BODY+1).read_to_end(&mut bytes).map_err(|_| failure("BACKGROUND_UNCERTAIN", "后台结果未完整收到，请核对任务状态"))?;
         if bytes.len() > MAX_BODY as usize { return Err(failure("BACKGROUND_RESPONSE", "后台返回超过读取上限")); }
-        let envelope: Value = serde_json::from_slice(&bytes)
-            .map_err(|_| failure("BACKGROUND_RESPONSE", "本机后台返回无效结果"))?;
-        if status.is_success() && envelope["ok"] == true { Ok(envelope["result"].clone()) }
-        else { Err(envelope.get("error").cloned().unwrap_or_else(|| failure("BACKGROUND_RESPONSE", "本机后台拒绝请求"))) }
+        decode_response(status.is_success(),&bytes)
     }
     pub(crate) fn call(&self, command: &str, args: Value) -> Result<Value, Value> {
         if !routes(command) { return Err(failure("BACKGROUND_COMMAND", "此操作不属于后台任务")); }
@@ -134,6 +172,15 @@ impl BackgroundClient {
                 // A reachable but incompatible/unauthorized companion must not
                 // cause repeated duplicate launches or hide its precise error.
                 return Err(error);
+            }
+            Err(error) if companion_holds_lease(&self.dir) => {
+                // Do not stop, launch or replay a command when the owner has
+                // not released the lease. Leave the next read free to recover.
+                return Err(json!({
+                    "code":"BACKGROUND_UNCERTAIN",
+                    "message":"暂未收到后台状态，请稍后刷新任务列表核对进度。",
+                    "diagnostic":{"stage":"status","leaseHeld":true,"cause":error["code"]}
+                }));
             }
             Err(_) => {}
         }
@@ -256,6 +303,12 @@ impl Drop for ServerLease {
         if own { let _ = fs::remove_file(path); }
     }
 }
+fn decode_response(success:bool,bytes:&[u8])->Result<Value,Value>{
+    let envelope: Value = serde_json::from_slice(bytes)
+        .map_err(|_| failure("BACKGROUND_RESPONSE", "本机后台返回无效结果"))?;
+    if success && envelope["ok"] == true { Ok(envelope["result"].clone()) }
+    else { Err(envelope.get("error").cloned().unwrap_or_else(|| failure("BACKGROUND_RESPONSE", "本机后台拒绝请求"))) }
+}
 fn authorized(expected: &str, supplied: &str) -> bool {
     expected.len() == supplied.len() && expected.as_bytes().iter().zip(supplied.as_bytes()).fold(0_u8, |a,(x,y)| a | (x ^ y)) == 0
 }
@@ -277,6 +330,10 @@ pub(crate) fn start(app: AppHandle, dir: PathBuf) -> Result<(), Value> {
     fs::write(&temp, serde_json::to_vec(&endpoint).unwrap()).and_then(|_| fs::rename(&temp, dir.join("background-endpoint.json")))
         .map_err(|_| failure("BACKGROUND_START", "无法保存后台连接状态"))?;
     let lease = Arc::new(ServerLease { _lock: lock, endpoint, dir });
+    #[cfg(windows)]
+    if let Err(error) = local_pipe::serve(&app,&lease,&token) {
+        eprintln!("GeoD companion: local pipe unavailable ({:?}), using authenticated loopback",error.kind());
+    }
     let server = Arc::new(server);
     // Bounded request concurrency; each worker executes the same native commands
     // as the desktop. There is no public HTTP/CORS endpoint or generic shell.
@@ -419,6 +476,48 @@ fn dispatch(app: &AppHandle, endpoint: &Endpoint, command: &str, a: &Value) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pooled_rpc_reuses_a_connection_without_sharing_payloads() {
+        let server = Server::http("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/rpc", server.server_addr());
+        let worker = std::thread::spawn(move || {
+            let mut ports = Vec::new();
+            for _ in 0..3 {
+                let mut request = server.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
+                ports.push(request.remote_addr().unwrap().port());
+                let args: Value = serde_json::from_reader(request.as_reader()).unwrap();
+                respond(request, 200, Ok(args));
+            }
+            ports
+        });
+        for owner in ["left", "right", "left"] {
+            let response: Value = rpc_client().unwrap().post(&url)
+                .timeout(Duration::from_secs(5)).json(&json!({"desk":owner})).send().unwrap().json().unwrap();
+            assert_eq!(response["result"]["desk"], owner);
+        }
+        let ports = worker.join().unwrap();
+        assert!(ports.windows(2).any(|pair| pair[0] == pair[1]));
+    }
+
+    #[test]
+    fn slow_companion_must_not_be_mistaken_for_a_stale_lock_file() {
+        let dir = std::env::temp_dir().join(format!("geod-lease-test-{}", Uuid::new_v4()));
+        fs::create_dir(&dir).unwrap();
+        assert!(!companion_holds_lease(&dir));
+        let path = dir.join("background.lock");
+        let guard = File::create(&path).unwrap();
+        guard.try_lock_exclusive().unwrap();
+        assert!(companion_holds_lease(&dir));
+        let client = BackgroundClient::new(dir.clone());
+        let error = client.ensure().unwrap_err();
+        assert_eq!(error["code"], "BACKGROUND_UNCERTAIN");
+        assert_eq!(error["diagnostic"]["leaseHeld"], true);
+        assert!(client.start_failure.lock().unwrap().is_none());
+        drop(guard);
+        assert!(!companion_holds_lease(&dir));
+        fs::remove_file(path).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
     #[test]fn startup_failure_is_shared_until_explicit_recovery_or_actual_readiness(){
         let client=BackgroundClient::new(std::env::temp_dir().join("background-cache-proof"));let other=client.clone();
         let error=json!({"code":"BACKGROUND_START","diagnostic":{"stage":"spawn","osCode":1816}});

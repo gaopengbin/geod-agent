@@ -39,3 +39,22 @@ test('only actual final replies suppress terminal feedback; pending questions re
 test('upstream quota errors do not invent a balance cause, and English feedback is complete',()=>{
  const f=buildTaskFeedback({code:'HTTP_402',english:true});assert.match(f.reason,/recorded diagnostics/);assert.doesNotMatch(f.reason,/insufficient|exhausted/i);assert.match(taskFeedbackText(f,true),/Next step:/);
 });
+
+test('capability discovery failure has no generation to reconcile',()=>{
+  const output=buildTaskFeedback({code:'GATEWAY_PREFLIGHT_FAILED',recordedCompleted:1});
+  assert.match(output.reason,/尚未提交/);assert.match(output.next,/代理/);
+  assert.equal(output.status,'incomplete');assert.equal(output.canContinue,true);
+  assert.doesNotMatch(output.next,/核对|重新下载/);
+  assert.doesNotMatch(buildTaskFeedback({code:'GATEWAY_PREFLIGHT_FAILED',english:true}).reason,/[\u3400-\u9fff]/);
+});
+test('gateway and local connection interruptions are separate from tile, billing and provider failures',()=>{
+  for(const [code,expected] of [
+    ['GATEWAY_CONNECT_TIMEOUT','模型网关'],['GATEWAY_SEND_INTERRUPTED','核对'],['GATEWAY_STREAM_EOF','核对'],
+    ['GATEWAY_STREAM_CONFLICT','回执'],['CODEX_BRIDGE_PENDING','本机'],['CODEX_BRIDGE_UNAVAILABLE','尚未提交'],['CODEX_BRIDGE_INTERRUPTED','本机'],
+  ]){
+    const output=buildTaskFeedback({code,factsKnown:true});
+    assert.ok(output.reason.includes(expected));
+    assert.doesNotMatch(output.reason,/图源|未扣费|余额/);
+    assert.doesNotMatch(buildTaskFeedback({code,english:true}).reason,/[\u3400-\u9fff]/);
+  }
+});

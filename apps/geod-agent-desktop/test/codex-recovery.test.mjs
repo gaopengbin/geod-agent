@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {prepareCodexConversation,conversationBusyFailure,confirmedCreditRejection,inspectCodexCheckpoint} from '../src/codex-recovery.ts';
+import {prepareCodexConversation,conversationBusyFailure,confirmedCreditRejection,inspectCodexCheckpoint,transportRecovery} from '../src/codex-recovery.ts';
 const idle={busy:false,runId:null,stopping:false};
+
+test('only idle confirmed transport failures unlock, unresolved checks are never repeated automatically',()=>{
+ for(const code of ['GATEWAY_STREAM_EOF','GATEWAY_STREAM_INTERRUPTED','GATEWAY_HEADER_TIMEOUT','GATEWAY_STREAM_CONFLICT','CODEX_BRIDGE_PENDING'])assert.equal(transportRecovery({code}),'review');
+ for(const code of ['CODEX_BRIDGE_UNAVAILABLE','CODEX_BRIDGE_INTERRUPTED','GATEWAY_CONNECT_FAILED','GATEWAY_CONNECT_TIMEOUT'])assert.equal(transportRecovery({code}),'inspect');
+ for(const code of [undefined,'TOOL_OUTCOME_UNKNOWN','QUOTA_EXCEEDED'])assert.equal(transportRecovery({code}),'default');
+});
 
 test('confirmed absent remote request releases only after the native lease is idle',async()=>{
  const client={runtimeCapabilities:async()=>({conversationExecution:true}),agentGenerationGet:async()=>{throw {code:'GENERATION_NOT_FOUND'};},codexConversationStatus:async()=>idle};
