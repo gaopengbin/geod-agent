@@ -1,1 +1,15 @@
 apps/geod-agent-desktop/src-tauri/codex-tools.json text eol=lf
+
+# Preserve the byte identity of unchanged Windows runtime components on
+# every release checkout. Their manifests include hashes of these inputs.
+vendor/pgedge-postgres-mcp-1.1.0.json text eol=crlf
+vendor/document-runtime.lock.json text eol=crlf
+scripts/patch-document-crypto.py text eol=crlf
+vendor/dbhub/package.json text eol=crlf
+vendor/dbhub/package-lock.json text eol=crlf
+vendor/dbhub/geod-tls.mjs text eol=crlf
+apps/geod-agent-desktop/src-tauri/dbhub-config.toml text eol=crlf
+vendor/audio/runtime-lock.json text eol=crlf
+apps/geod-agent-desktop/src-tauri/pgedge-config.yaml text eol=crlf
+# git apply and the reviewed IPC pin both use the LF form of this patch.
+vendor/codex-0.159.2-geod-ipc-v1.patch text eol=lf
