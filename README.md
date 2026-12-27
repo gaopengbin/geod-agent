@@ -9,11 +9,11 @@
   <img alt="Windows x64" src="https://img.shields.io/badge/platform-Windows_x64-202124?style=flat-square" />
   <a href="https://github.com/gaopengbin/geod-agent/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/gaopengbin/geod-agent?style=flat-square&color=1a73e8" /></a>
 </p>
-<p align="center"><a href="https://geod.laogao.xyz/agent"><strong>官网</strong></a> · <a href="https://github.com/gaopengbin/geod-agent/releases/tag/v0.2.5"><strong>下载 Windows 正式版</strong></a> · <a href="https://geod.laogao.xyz/agent#demo">观看实录</a> · <a href="https://github.com/gaopengbin/geod-agent/issues">反馈问题</a> · <a href="README.EN.md">English</a></p>
+<p align="center"><a href="https://geod.laogao.xyz/agent"><strong>官网</strong></a> · <a href="https://github.com/gaopengbin/geod-agent/releases/latest"><strong>下载 Windows 正式版</strong></a> · <a href="https://geod.laogao.xyz/agent#demo">观看实录</a> · <a href="https://github.com/gaopengbin/geod-agent/issues">反馈问题</a> · <a href="README.EN.md">English</a></p>
 
 ![GeoD Agent 对话、地图与任务工作区](docs/images/workbench-light-20261008.png)
 
-*当前浅色开发版实拍。下载版本与开发中的改进分别标注。*
+*截图和视频录制于 2026 年 10 月，品牌标志已更新。实际界面以安装版本为准。*
 
 GeoD Agent 是独立的 Windows 桌面应用。描述区域、数据类型和用途，核对图源、范围与输出参数，由你的电脑完成下载、拼接、裁剪和文件核验。模型负责理解需求与组织工具调用；影像瓦片不经 GeoD 模型服务器中转。
 
@@ -21,9 +21,9 @@ GeoD Agent 是独立的 Windows 桌面应用。描述区域、数据类型和用
 
 [![观看 GeoD Agent 完整演示（3 分 52 秒）](docs/images/demo-poster-20261008-v6.jpg)](https://geod.laogao.xyz/agent#demo)
 
-**[点击观看完整视频](https://geod.laogao.xyz/agent#demo)** · [直接播放 / 下载 MP4](https://geod.laogao.xyz/geod-site/agent/geod-agent-demo-20261008-v6.mp4)
+**[点击观看完整视频](https://geod.laogao.xyz/agent#demo)** · [直接播放 / 下载 MP4](https://geod.laogao.xyz/geod-site/agent/geod-agent-demo-20261008-v6.mp4?v=g1)
 
-从空白会话开始，通过 AI 对话配置图源、准备 MCP 接入、确认输出参数、下载影像、查看成果并创建定时任务。中文配音与字幕；思考与等待加速呈现。视频为当前开发版实录，功能以实际安装版本为准。
+从空白会话开始，通过 AI 对话配置图源、准备 MCP 接入、确认输出参数、下载影像、查看成果并创建定时任务。视频保留中文配音和字幕，等待过程已加速。
 
 ## 版本状态
 
@@ -33,8 +33,9 @@ GeoD Agent 是独立的 Windows 桌面应用。描述区域、数据类型和用
 | **0.2.4** | Windows x64 正式版 | [下载安装包](https://geod.laogao.xyz/agent-updates/windows-x86_64/0.2.4/GeoD%20Agent_0.2.4_x64-setup.exe) · [版本说明](docs/releases/0.2.4.md) |
 
 | **0.2.5** | Windows x64 正式版 | [CDN 下载安装包](https://download.laogao.xyz/agent-updates/windows-x86_64/0.2.5/GeoD%20Agent_0.2.5_x64-setup.exe) · [版本说明](docs/releases/0.2.5.md) |
+| **0.2.19** | Windows x64 正式版 | [CDN 下载安装包](https://download.laogao.xyz/agent-updates/windows-x86_64/0.2.19/GeoD%20Agent_0.2.19_x64-setup.exe) · [版本说明](docs/releases/0.2.19.md) |
 
-当前正式版为 **0.2.5**，增加紧凑对话记录、中文输入改进、可恢复任务清理、启动首屏及组件更新，修正 Responses 多轮兼容。源代码以 [MIT 许可证](LICENSE)公开，可接入自己的模型渠道；[GitHub 发行资源](https://github.com/gaopengbin/geod-agent/releases/tag/v0.2.5)作为备用下载。旧版首次升级仍使用完整包，后续可复用未变化的运行环境。具体验证范围见版本说明。
+[当前 Windows 正式版](https://github.com/gaopengbin/geod-agent/releases/latest)改进了更新包选择和本机连接。从 0.2.18 正常升级时，已有的六个运行组件均可复用。[查看 0.2.19 的更新说明](docs/releases/0.2.19.md)。项目采用 [MIT 许可证](LICENSE)，支持自有模型渠道。
 
 ## 对话能做什么
 
@@ -96,7 +97,7 @@ GeoD Agent 是独立的 Windows 桌面应用。描述区域、数据类型和用
 
 ![Cesium 三维场景](docs/images/scene-light-20261008.png)
 
-*当前浅色开发版实拍：本机已下载的 Cesium 官方 3D Tiles 样例，可在同一工作区切换二维 / 三维。*
+*2026 年 10 月实拍。本机已下载的 Cesium 官方 3D Tiles 样例，可在同一工作区切换二维 / 三维。*
 
 ## 0.2.4：GIS 按需安装
 

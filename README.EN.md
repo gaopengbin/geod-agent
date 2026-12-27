@@ -9,11 +9,11 @@
   <img alt="Windows x64" src="https://img.shields.io/badge/platform-Windows_x64-202124?style=flat-square" />
   <a href="https://github.com/gaopengbin/geod-agent/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/gaopengbin/geod-agent?style=flat-square&color=1a73e8" /></a>
 </p>
-<p align="center"><a href="https://geod.laogao.xyz/en/agent"><strong>Website</strong></a> · <a href="https://github.com/gaopengbin/geod-agent/releases/tag/v0.2.5"><strong>Download Windows release</strong></a> · <a href="https://geod.laogao.xyz/en/agent#demo">Watch demo</a> · <a href="https://github.com/gaopengbin/geod-agent/issues">Report an issue</a> · <a href="README.md">简体中文</a></p>
+<p align="center"><a href="https://geod.laogao.xyz/en/agent"><strong>Website</strong></a> · <a href="https://github.com/gaopengbin/geod-agent/releases/latest"><strong>Download Windows release</strong></a> · <a href="https://geod.laogao.xyz/en/agent#demo">Watch demo</a> · <a href="https://github.com/gaopengbin/geod-agent/issues">Report an issue</a> · <a href="README.md">简体中文</a></p>
 
 ![Conversation, map and task workspace](docs/images/workbench-light-20261008.png)
 
-*Actual screenshots of the current light development build. Published releases and candidate improvements are identified separately.*
+*Screens and video were captured in October 2026 and display the updated logo. The interface may differ in your version.*
 
 GeoD Agent is an independent Windows desktop application. Describe an area, data type and purpose, review the source and output parameters, then let your computer download, mosaic, crop and verify the files. Models organize the task and invoke tools; imagery tiles do not pass through the GeoD model server.
 
@@ -21,9 +21,9 @@ GeoD Agent is an independent Windows desktop application. Describe an area, data
 
 [![Watch the complete GeoD Agent demo (3:52)](docs/images/demo-poster-20261008-v6.jpg)](https://geod.laogao.xyz/en/agent#demo)
 
-**[Watch the complete demo](https://geod.laogao.xyz/en/agent#demo)** · [Play / download MP4](https://geod.laogao.xyz/geod-site/agent/geod-agent-demo-20261008-v6.mp4)
+**[Watch the complete demo](https://geod.laogao.xyz/en/agent#demo)** · [Play / download MP4](https://geod.laogao.xyz/geod-site/agent/geod-agent-demo-20261008-v6.mp4?v=g1)
 
-Start from an empty conversation: configure imagery sources, prepare an MCP connection, confirm output parameters, download imagery, inspect results and create a scheduled task. Chinese narration and subtitles; thinking and waiting are accelerated. Recorded in the current development build; available features depend on the installed release.
+Start from an empty conversation: configure imagery sources, prepare an MCP connection, confirm output parameters, download imagery, inspect results and create a scheduled task. The recording includes Chinese narration and captions. Wait times are condensed.
 
 ## Release status
 
@@ -33,8 +33,9 @@ Start from an empty conversation: configure imagery sources, prepare an MCP conn
 | **0.2.4** | Windows x64 release | [Download installer](https://geod.laogao.xyz/agent-updates/windows-x86_64/0.2.4/GeoD%20Agent_0.2.4_x64-setup.exe) · [Release notes](docs/releases/0.2.4.md) |
 
 | **0.2.5** | Windows x64 release | [CDN installer](https://download.laogao.xyz/agent-updates/windows-x86_64/0.2.5/GeoD%20Agent_0.2.5_x64-setup.exe) · [Release notes](docs/releases/0.2.5.md) |
+| **0.2.19** | Windows x64 release | [CDN installer](https://download.laogao.xyz/agent-updates/windows-x86_64/0.2.19/GeoD%20Agent_0.2.19_x64-setup.exe) · [Release notes](docs/releases/0.2.19.md) |
 
-The current release is **0.2.5**, with compact conversation activity, Chinese input improvements, recoverable task cleanup, an earlier startup screen, component reuse during updates and Responses history compatibility fixes. The project is [MIT licensed](LICENSE) and supports your own model providers. [GitHub assets](https://github.com/gaopengbin/geod-agent/releases/tag/v0.2.5) remain an alternative download. Older clients need the full installer for their first upgrade; later updates can reuse unchanged runtimes. See the release notes for verification scope.
+The [latest Windows release](https://github.com/gaopengbin/geod-agent/releases/latest) improves update downloads and local connections. A standard upgrade from 0.2.18 reuses all six runtime components. See the [0.2.19 release notes](docs/releases/0.2.19.md). GeoD Agent is [MIT licensed](LICENSE) and supports your own model providers.
 
 ## What can you configure through conversation?
 
@@ -96,7 +97,7 @@ Manage presets and custom sources with supported query authentication, Bearer to
 
 ![Validated Cesium scene](docs/images/scene-light-20261008.png)
 
-*Current light development build: a downloaded official Cesium 3D Tiles sample, viewed in the workspace with 2D / 3D switching.*
+*An official Cesium 3D Tiles sample downloaded and viewed in October 2026. The workspace supports 2D and 3D views.*
 
 ## 0.2.4: Install GIS tools as needed
 
