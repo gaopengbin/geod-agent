@@ -67,11 +67,17 @@ with zipfile.ZipFile(archive) as compressed:
 if not (runtime / 'whisper-cli.exe').is_file():
     raise ValueError('Upstream archive is missing the speech engine')
 license_url = f"https://raw.githubusercontent.com/ggml-org/whisper.cpp/{spec['binaryTag']}/LICENSE"
-with urllib.request.urlopen(license_url, timeout=60) as response:
-    license_text = response.read(64 * 1024)
-if b'MIT License' not in license_text:
+# Pin the license from the verified b5130 package alongside its archive.
+# Reuse the exact local copy even if the upstream raw file is unavailable.
+license_pins = {
+    'b5130': (1078, '94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d'),
+}
+if spec['binaryTag'] not in license_pins:
+    raise ValueError('Review the engine license before changing the release tag')
+license_path = runtime / 'LICENSE-whisper.txt'
+download(license_url, license_path, *license_pins[spec['binaryTag']])
+if b'MIT License' not in license_path.read_bytes():
     raise ValueError('Upstream engine license cannot be verified')
-(runtime / 'LICENSE-whisper.txt').write_bytes(license_text)
 shutil.copy2(LOCK, runtime / 'runtime-lock.json')
 files = {file.name: {'bytes': file.stat().st_size, 'sha256': digest(file)} for file in runtime.iterdir() if file.is_file() and file.name != 'manifest.json'}
 (runtime / 'manifest.json').write_text(json.dumps({'engine': spec['engine'], 'version': spec['version'], 'binaryTag': spec['binaryTag'], 'files': files}, indent=2), encoding='utf-8')
