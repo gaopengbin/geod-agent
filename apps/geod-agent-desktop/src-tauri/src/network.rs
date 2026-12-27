@@ -102,7 +102,15 @@ pub fn resolve(
     origin: &str,
 ) -> Result<(Option<String>, &'static str), String> {
     let target = Url::parse(geod_core::earth_history::network_target(origin)).map_err(|_| "网络请求地址无效")?;
-    if matches!(target.host_str(), Some("localhost" | "127.0.0.1" | "::1")) {
+    // Match parsed addresses. host_str() keeps brackets around IPv6 literals.
+    let local = match target.host() {
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback()
+            || ip.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback()),
+        Some(url::Host::Domain(host)) => host == "localhost" || host == "localhost.",
+        None => false,
+    };
+    if local {
         return Ok((None, "本机直连"));
     }
     match settings.mode {
@@ -205,6 +213,9 @@ fn windows_system_proxy() -> Option<String> {
 }
 
 #[cfg(test)]
+pub(crate) mod http_fixture;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -273,7 +284,12 @@ mod tests {
                 .as_deref(),
             Some("http://127.0.0.1:10808")
         );
-        assert_eq!(resolve(&manual, "http://127.0.0.1:9115").unwrap().0, None);
+        for local in ["127.0.0.1", "127.0.1.2", "[::1]", "[::ffff:127.0.0.1]", "localhost", "localhost."] {
+            assert_eq!(resolve(&manual, &format!("http://{local}:9115")).unwrap(), (None, "本机直连"));
+        }
+        for remote in ["localhost.example.org", "127.0.0.1.example.org", "[::ffff:192.0.2.7]"] {
+            assert!(resolve(&manual, &format!("https://{remote}/")).unwrap().0.is_some());
+        }
         assert!(validate_proxy_url("http://user:password@127.0.0.1:10808").is_err());
         assert!(validate_proxy_url("http://127.0.0.1:10808/path").is_err());
     }

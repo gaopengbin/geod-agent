@@ -39,7 +39,7 @@ impl Drop for ClientIdentity {fn drop(&mut self){use zeroize::Zeroize;self.clien
 #[serde(untagged)]
 enum SavedAuthorization {Configured{credentials:StoredCredentials,client:ClientIdentity},Legacy(StoredCredentials)}
 impl VaultStore {
-    fn entry(&self)->Result<keyring::Entry,AuthError>{keyring::Entry::new("GeoD-MCP-OAuth",&format!("{:x}:{}",Sha256::digest(self.path.to_string_lossy().as_bytes()),self.id)).map_err(|_|AuthError::CredentialStoreError("Vault unavailable".into()))}
+    fn entry(&self)->Result<crate::credential_store::Entry,AuthError>{crate::credential_store::Entry::new("GeoD-MCP-OAuth",&format!("{:x}:{}",Sha256::digest(self.path.to_string_lossy().as_bytes()),self.id)).map_err(|_|AuthError::CredentialStoreError("Vault unavailable".into()))}
     fn read(&self)->Result<Option<SavedAuthorization>,AuthError>{match self.entry()?.get_password(){
         Ok(value)=>{let value=zeroize::Zeroizing::new(value);serde_json::from_str(&value).map(Some).map_err(|_|AuthError::CredentialStoreError("Unreadable credential".into()))},
         Err(keyring::Error::NoEntry)=>Ok(None),Err(_)=>Err(AuthError::CredentialStoreError("Vault read failed".into())),

@@ -1,6 +1,7 @@
 import {SettingSwitch as Toggle} from './workbench-controls';
 import {useEffect,useRef,useState} from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
+import ReactMarkdown from 'react-markdown';
 import {Button} from '@/components/motion/button/base';
 import {Download,Loader2,RefreshCw,X} from './icons';
 import {api,errorMessage,type DesktopSettings,type DesktopUpdate,type DesktopUpdateProgress,type DesktopBackup} from './api';
@@ -27,6 +28,36 @@ export function announceDesktopUpdate(update:DesktopUpdate){
   announcedUpdate=update.state==='available'||update.state==='ready'?update:null;
   window.dispatchEvent(new CustomEvent(DESKTOP_UPDATE_AVAILABLE,{detail:announcedUpdate}));
 }
+function ReleaseNotes({notes, version}: {notes:string; version?:string}){
+  const lines = notes.trim().split(/\r?\n/);
+  if (version && lines[0]?.match(/^#+\s+GeoD Agent\s+v?([^\s]+)\s*$/i)?.[1] === version && lines.length > 1) {
+    lines.shift();
+  }
+  // Releases put an English translation after an explicit language heading.
+  // Keep single-language notes untouched, regardless of the app locale.
+  const divider = lines.findIndex(line => /^##\s+English\s*$/i.test(line));
+  const chinese = lines.slice(0, divider).join('\n').trim();
+  const english = lines.slice(divider + 1).join('\n').trim();
+  const content = divider > 0 && /[\u3400-\u9fff]/u.test(chinese) && /[a-z]/i.test(english)
+    ? (getLocale() === 'en' ? english : chinese)
+    : lines.join('\n').trim();
+  // Treat remotely supplied notes as text. Allow formatting, not navigation or media.
+  return <div className="desktop-update-notes" tabIndex={0} role="region" aria-label={t('更新说明')}>
+    <ReactMarkdown skipHtml unwrapDisallowed
+      allowedElements={['p','ul','ol','li','strong','em','code','br','h1','h2','h3']}>
+      {content}
+    </ReactMarkdown>
+  </div>;
+}
+
+function verifiedReceipt(update:DesktopUpdate){
+  if(!update.mode||!update.bytes)return t('更新已下载并通过签名验证。');
+  const size=(update.bytes/1_000_000).toLocaleString(getLocale(),{maximumFractionDigits:1});
+  return update.mode==='full'
+    ? t('完整安装包 · {0} MB · 签名已验证',{'0':size})
+    : t('组件更新 · {0} MB · 复用 {1} 个组件 · 签名已验证',{'0':size,'1':String(update.reusedRuntimes??0)});
+}
+
 export function DesktopSettingsDialog({onClose,page,onPage,privacy,conversationId}:{
   onClose:()=>void; page:SettingsPage; onPage:(entry:SettingsEntry)=>void;
   privacy:PrivacyOptions; conversationId:string;
@@ -42,7 +73,7 @@ export function DesktopSettingsDialog({onClose,page,onPage,privacy,conversationI
   useEffect(()=>{let disposed=false;void api.desktopSettings().then(value=>{if(!disposed)setSettings(value);}).catch(cause=>{if(!disposed)setError(errorMessage(cause));});return()=>{disposed=true;};},[]);
   const run=async(action:()=>Promise<void>)=>{setBusy(true);setError('');try{await action();}catch(cause){setError(errorMessage(cause));setProgress(null);}finally{setBusy(false);}};
   const check=()=>run(async()=>{setProgress(null);const current=await api.desktopUpdateCheck();setUpdate(current);announceDesktopUpdate(current);setSettings(await api.desktopSettings());});
-  const download=()=>run(async()=>{if(!update?.version)return;const verified=await api.desktopUpdateDownload(update.version,setProgress);const current={...update,...verified};setUpdate(current);announceDesktopUpdate(current);});
+  const download=()=>run(async()=>{if(!update?.version)return;setProgress({phase:'planning'});const verified=await api.desktopUpdateDownload(update.version,setProgress);const current={...update,...verified};setUpdate(current);announceDesktopUpdate(current);});
   const install=()=>run(async()=>{if(!update?.version)return;await api.desktopUpdateInstall(update.version,await snapshotLocalRecords());});
   const saveRecords=()=>run(async()=>{setBackup(null);setBackingUp(true);try{setBackup(await api.desktopBackupCreate(await snapshotLocalRecords()));}finally{setBackingUp(false);}});
   const percentage=progress?.total?Math.min(100,Math.round((progress.downloaded??0)/progress.total*100)):undefined;
@@ -68,8 +99,9 @@ export function DesktopSettingsDialog({onClose,page,onPage,privacy,conversationI
         <section className="desktop-settings-section"><div className="desktop-settings-section-head"><h3>{t('应用更新')}</h3><span>{settings.development?t('开发版 · {0}',{'0':settings.version}):`v${settings.version}`}</span></div>
           {settings.updateConfigured&&<div className="desktop-settings-row"><div><strong>{t('自动检查更新')}</strong><p>{t('启动应用时检查新版本，安装由你决定。')}</p></div><Toggle label={t('自动检查更新')} checked={settings.automaticUpdateChecks} disabled={busy} onChange={()=>void run(async()=>setSettings(await api.desktopUpdatePreferences(!settings.automaticUpdateChecks)))}/></div>}
           <div className="desktop-update-state" role="status">
-            {!settings.updateConfigured||update?.state==='unconfigured'?<p>{settings.development?t('开发版通过本地构建更新。在线更新请使用正式版。'):t('当前应用未配置在线更新渠道，请从官网下载新版。')}</p>:!update?<p>{settings.lastUpdateCheck?t('上次检查：{0}',{'0':new Date(settings.lastUpdateCheck).toLocaleString(getLocale())}):t('可检查是否有可用更新。')}</p>:update.state==='upToDate'?<p>{t('已是最新版本。')}</p>:<><strong>{t('可用更新 · {0}',{'0':update.version})}</strong>{update.notes&&<p className="desktop-update-notes">{update.notes}</p>}{update.state==='ready'&&<p className="desktop-update-verified">{t('更新已下载并通过签名验证。')}</p>}</>}
-            {progress&&update?.state!=='ready'&&<><div className="desktop-update-progress" role="progressbar" aria-label={t('更新下载进度')} aria-valuenow={percentage} aria-valuemin={0} aria-valuemax={100}><span style={{width:percentage===undefined?'25%':`${percentage}%`}}/></div><small>{progress.phase==='verifying'?t('正在验证更新…'):t('正在下载更新…')}{percentage!==undefined?` ${percentage}%`:''}</small></>}
+            {!settings.updateConfigured||update?.state==='unconfigured'?<p>{settings.development?t('开发版通过本地构建更新。在线更新请使用正式版。'):t('当前应用未配置在线更新渠道，请从官网下载新版。')}</p>:!update?<p>{settings.lastUpdateCheck?t('上次检查：{0}',{'0':new Date(settings.lastUpdateCheck).toLocaleString(getLocale())}):t('可检查是否有可用更新。')}</p>:update.state==='upToDate'?<p>{t('已是最新版本。')}</p>:<><strong>{update.state==='ready'?t('更新已就绪 · {0}',{'0':update.version}):t('可用更新 · {0}',{'0':update.version})}</strong>
+              {update.notes&&<ReleaseNotes notes={update.notes} version={update.version}/>}{update.state==='ready'&&<p className="desktop-update-verified">{verifiedReceipt(update)}</p>}</>}
+            {progress&&update?.state!=='ready'&&<><div className="desktop-update-progress" role="progressbar" aria-label={t('更新下载进度')} aria-valuenow={percentage} aria-valuemin={0} aria-valuemax={100}><span style={{width:percentage===undefined?'25%':`${percentage}%`}}/></div><small>{progress.phase==='planning'?t('正在核对本机组件与下载量…'):progress.phase==='verifying'?t('正在验证更新…'):t('正在下载更新…')}{percentage!==undefined?` ${percentage}%`:''}</small></>}
           </div>
           {settings.updateConfigured&&<div className="desktop-update-actions"><Button variant="outline" size="sm" disabled={busy} onClick={()=>void check()}><RefreshCw size={14}/>{t('检查更新')}</Button>{update?.state==='available'&&<Button size="sm" disabled={busy} onClick={()=>void download()}><Download size={14}/>{t('下载更新')}</Button>}{update?.state==='ready'&&!settings.development&&<Button size="sm" disabled={busy} onClick={()=>void install()}>{t('重启并安装')}</Button>}{busy&&!backingUp&&<Loader2 size={16} className="animate-spin"/>}</div>}
         </section>

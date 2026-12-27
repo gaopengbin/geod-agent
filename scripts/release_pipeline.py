@@ -5,11 +5,61 @@ rebuild a package just to publish it. Test/build receipts are required inputs.
 """
 import argparse
 import json
+import re
 from pathlib import Path
+import subprocess
 import sys
-from release_flow import save
+from release_flow import save, sha
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def release_folders():
+    """Look only in this checkout and named release checkouts of the same repo."""
+    yield from sorted((ROOT / 'artifacts').glob('release-*'))
+    if not (ROOT / '.git').exists():
+        return
+    try:
+        entries = subprocess.run(
+            ['git', 'worktree', 'list', '--porcelain', '-z'], cwd=ROOT, check=True,
+            capture_output=True, timeout=5,
+        ).stdout.decode('utf-8', errors='replace').split('\0')
+    except (OSError, subprocess.SubprocessError):
+        return
+    for entry in entries:
+        if not entry.startswith('worktree '):
+            continue
+        checkout = Path(entry.removeprefix('worktree '))
+        if not re.fullmatch(r'agent-\d+\.\d+\.\d+', checkout.name):
+            continue
+        if checkout == ROOT or checkout.is_symlink() or not (checkout / '.git').is_file():
+            continue
+        yield from sorted((checkout / 'artifacts').glob('release-*'))
+
+
+def previous_inputs(spec):
+    """Use small local receipts only. An explicitly supplied release must match."""
+    expected = spec['previousCdnIndexSha256']
+    explicit = spec.get('previousRelease')
+    folders = [Path(explicit).resolve()] if explicit else release_folders()
+    for folder in folders:
+        if not explicit and (folder.is_symlink() or folder.name.startswith('release-candidate-')):
+            continue
+        latest = folder/'latest.json'
+        if not latest.is_file() or latest.is_symlink() or latest.stat().st_size > 1_000_000 or sha(latest) != expected:
+            if explicit:
+                raise ValueError('previousRelease does not match previousCdnIndexSha256')
+            continue
+        manifest = json.loads(latest.read_text(encoding='utf-8'))
+        version = manifest['version']
+        if not re.fullmatch(r'\d+\.\d+\.\d+', version):
+            raise ValueError('Expected formal previous version')
+        catalog = folder/('cos-' + version)/'component-update.json'
+        if catalog.is_file() and not catalog.is_symlink():
+            return [str(latest.resolve()), str(catalog.resolve())]
+        if explicit:
+            raise ValueError('No previous component index in previousRelease')
+    return []
 
 
 def recipe(spec):
@@ -42,11 +92,16 @@ def recipe(spec):
     step('payload', [python, '-X', 'utf8', 'scripts/release_payload.py', c, o+'/payload.json'],
          ['scripts/release_payload.py', 'scripts/extract-release-candidate.py', 'scripts/release_inventory.py', c+'/candidate.json',
           c+'/*.exe', c+f'/GeoD-Agent-{version}-windows-x64/geod-agent-desktop.exe'], [o+'/payload.json', c+'/installer-payload'])
+    previous = previous_inputs(spec)
+    compare = (['--previous-latest', previous[0], '--previous-index', previous[1],
+                '--previous-sha', spec['previousCdnIndexSha256']] if previous else [])
     step('public-files', [python, '-X', 'utf8', 'scripts/release_prepare.py', '--candidate', c,
-         '--output', o, '--signatures', o+'/signatures.json', '--notes', notes],
+         '--output', o, '--signatures', o+'/signatures.json', '--notes', notes, *compare],
          ['scripts/release_prepare.py', o+'/review.json', o+'/signatures.json', o+'/payload.json', notes,
           c+'/candidate.json', c+'/latest.json', c+'/component-update.json', c+'/*.exe', c+'/*.sig', c+'/*.zip', c+'/*.tar.gz'],
-         [o+'/public-objects.json', o+'/latest.json', o+'/cos-'+version, o+'/github-'+version])
+         [o+'/public-objects.json', o+'/latest.json', o+'/update-cost.json', o+'/cos-'+version, o+'/github-'+version])
+    if previous:
+        steps[-1]['externalInputs'] = previous
     plan = o+'/public-objects.json'
     publisher_python = spec.get('publisherPython') or next((str(path) for path in [
         ROOT/'artifacts/release-tools/Scripts/python.exe',

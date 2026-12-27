@@ -38,8 +38,8 @@ fn fingerprint() -> String {
         format!("{:x}",hash.finalize())
     }).clone()
 }
-fn credential(dir: &Path) -> Result<keyring::Entry, Value> {
-    keyring::Entry::new("dev.geod-agent.background", &format!("runtime-{:x}", Sha256::digest(dir.to_string_lossy().as_bytes())))
+fn credential(dir: &Path) -> Result<crate::credential_store::Entry, Value> {
+    crate::credential_store::Entry::new("dev.geod-agent.background", &format!("runtime-{:x}", Sha256::digest(dir.to_string_lossy().as_bytes())))
         .map_err(|_| failure("BACKGROUND_CREDENTIAL", "无法访问本机后台凭据"))
 }
 fn failure(code: &str, message: &str) -> Value { json!({"code":code,"message":message}) }
@@ -73,6 +73,19 @@ fn rpc_client() -> Result<&'static reqwest::blocking::Client, Value> {
         .build()
         .map_err(|_| failure("BACKGROUND_OFFLINE", "无法连接本机后台"))?;
     Ok(CLIENT.get_or_init(|| client))
+}
+
+// A send error is not proof that a mutating command did not run. Never
+// replay it or attach request contents to the transport diagnostic.
+fn rpc_transport_error(error: &reqwest::Error) -> Value {
+    let (stage, message) = match (error.is_connect(), error.is_timeout()) {
+        (true, true) => ("connect_timeout", "连接本机后台超时，请先核对任务状态"),
+        (true, false) => ("connect", "无法连接本机后台，请检查后台状态"),
+        (false, true) => ("request_timeout", "本机后台请求超时，请先核对任务状态，避免重复提交"),
+        (false, false) => ("request", "后台连接已中断，请重新打开应用核对任务状态后继续"),
+    };
+    json!({"code":"BACKGROUND_UNCERTAIN","message":message,
+           "diagnostic":{"transport":"loopback_http","stage":stage}})
 }
 
 fn lifecycle_restricted() -> bool {
@@ -133,7 +146,7 @@ impl BackgroundClient {
         let response = rpc_client()?.post(format!("http://127.0.0.1:{}/rpc", endpoint.port))
             .timeout(timeout)
             .bearer_auth(token).header("content-type","application/json").body(body).send()
-            .map_err(|_| failure("BACKGROUND_UNCERTAIN", "后台连接已中断，请重新打开应用核对任务状态后继续"))?;
+            .map_err(|err| rpc_transport_error(&err))?;
         let status = response.status();
         let mut bytes=Vec::new();
         response.take(MAX_BODY+1).read_to_end(&mut bytes).map_err(|_| failure("BACKGROUND_UNCERTAIN", "后台结果未完整收到，请核对任务状态"))?;
@@ -478,24 +491,24 @@ mod tests {
     use super::*;
     #[test]
     fn pooled_rpc_reuses_a_connection_without_sharing_payloads() {
-        let server = Server::http("127.0.0.1:0").unwrap();
-        let url = format!("http://{}/rpc", server.server_addr());
-        let worker = std::thread::spawn(move || {
-            let mut ports = Vec::new();
-            for _ in 0..3 {
-                let mut request = server.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
-                ports.push(request.remote_addr().unwrap().port());
-                let args: Value = serde_json::from_reader(request.as_reader()).unwrap();
-                respond(request, 200, Ok(args));
-            }
-            ports
+        let client = rpc_client().unwrap();
+        let server = crate::network::http_fixture::Fixture::spawn(3, |mut request| {
+            assert_eq!(request.url(), "/rpc");
+            let port = request.remote_addr().unwrap().port();
+            let args: Value = serde_json::from_reader(request.as_reader()).unwrap();
+            respond(request, 200, Ok(args));
+            port
         });
+        let url = server.url("/rpc");
         for owner in ["left", "right", "left"] {
-            let response: Value = rpc_client().unwrap().post(&url)
-                .timeout(Duration::from_secs(5)).json(&json!({"desk":owner})).send().unwrap().json().unwrap();
+            let response: Value = client.post(&url)
+                .timeout(Duration::from_secs(5)).json(&json!({"desk":owner}))
+                .send().unwrap_or_else(|e| panic!("RPC {owner}: {}", rpc_transport_error(&e)))
+                .json().expect("decode RPC response");
             assert_eq!(response["result"]["desk"], owner);
         }
-        let ports = worker.join().unwrap();
+        let ports = server.finish();
+        assert_eq!(ports.len(), 3);
         assert!(ports.windows(2).any(|pair| pair[0] == pair[1]));
     }
 

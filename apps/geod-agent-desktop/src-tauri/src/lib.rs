@@ -1,4 +1,5 @@
 mod network;
+mod credential_store;
 mod ipc_dispatch;
 mod services;
 mod extensions;

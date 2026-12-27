@@ -21,7 +21,13 @@
 .desktop-update-state { margin-top:14px; padding:12px; border:1px solid var(--app-line); border-radius:9px; background:var(--app-soft-surface,var(--app-hover)); }
 .desktop-update-state > p:first-child { margin-top:0; }
 .desktop-update-state > strong { display:block; font-size:14px; }
-.desktop-update-notes { max-height:120px; overflow-y:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
+.desktop-update-notes { margin-top:8px; max-height:132px; overflow-y:auto; overflow-wrap:anywhere; font-size:13px; line-height:1.55; color:var(--app-soft-text); padding-right:5px; }
+.desktop-update-notes :is(ul,ol) { margin:0; padding-inline-start:1.35em; list-style:revert; }
+.desktop-update-notes li + li { margin-top:5px; }
+.desktop-update-notes :is(h1,h2,h3) { margin:6px 0 2px; font-size:inherit; font-weight:600; color:var(--app-text,inherit); }
+.desktop-update-notes > :first-child { margin-top:0; }
+.desktop-update-notes code { font-size:inherit; color:var(--app-text,inherit); }
+.desktop-update-notes:focus-visible { outline:2px solid var(--app-accent,currentColor); outline-offset:2px; }
 .desktop-update-state .desktop-update-verified { color:var(--app-success-text,#18794e); }
 .desktop-update-actions,.desktop-settings-loading { display:flex; align-items:center; gap:8px; margin-top:14px; }
 .desktop-update-progress { height:4px; margin-top:12px; border-radius:3px; background:var(--app-line); overflow:hidden; }

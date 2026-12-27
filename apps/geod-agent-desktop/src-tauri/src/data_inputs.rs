@@ -1,6 +1,6 @@
 use crate::{boundary_inspect, network, read_workspace, services, workspace_error, AppError, AppState};
 use base64::Engine;
-use keyring::Entry;
+use crate::credential_store::Entry;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{fs, path::{Component, Path}, process::Stdio, time::Duration};

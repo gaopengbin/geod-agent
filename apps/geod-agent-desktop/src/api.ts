@@ -396,8 +396,8 @@ export interface AppMessageText {zh:string;en?:string}
 export interface AppMessage {id:string;revision:number;title:AppMessageText;body:AppMessageText;priority:'normal'|'important';publishedAt:string;expiresAt:string|null;readAt:string|null;action:{kind:'update'|'link';label:AppMessageText;url?:string}|null}
 export interface AppMessageFeed {schemaVersion:1;accountId:string;checkedAt:string;unreadCount:number;items:AppMessage[]}
 export interface DesktopSettings {version:string;development:boolean;autostart:boolean;automaticUpdateChecks:boolean;lastUpdateCheck:string|null;updateConfigured:boolean}
-export interface DesktopUpdate {state:"unconfigured"|"upToDate"|"available"|"ready";currentVersion?:string;version?:string;notes?:string|null;publishedAt?:string|null;bytes?:number;verified?:boolean}
-export interface DesktopUpdateProgress {phase:"downloading"|"verifying"|"ready";downloaded?:number;total?:number|null}
+export interface DesktopUpdate {state:"unconfigured"|"upToDate"|"available"|"ready";currentVersion?:string;version?:string;notes?:string|null;publishedAt?:string|null;bytes?:number;verified?:boolean;mode?:"full"|"components";reusedRuntimes?:number}
+export interface DesktopUpdateProgress {phase:"planning"|"downloading"|"verifying"|"ready";downloaded?:number;total?:number|null}
 
 export interface GisSkill {id:string;skillId?:string|null;name:string;description:string;tools:string[];installed:boolean;enabled:boolean;ready:boolean;downloadBytes:number;installedBytes:number}
 export interface RtkStatus {supported:boolean;archiveName?:string;canTryDirect?:boolean;version:string;installed:boolean;ready:boolean;enabled:boolean;downloadBytes:number;installedBytes:number;activeRequestId:string|null;sourceUrl:string}

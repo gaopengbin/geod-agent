@@ -33,8 +33,8 @@ pub(crate) struct Metadata {
 fn error(code: &'static str, message: &str) -> AppError {
     AppError { code, message: message.into() }
 }
-fn entry(path: &Path, id: &str) -> Result<keyring::Entry, AppError> {
-    keyring::Entry::new("GeoD-private-MCP", &format!("{:x}:{id}", Sha256::digest(path.to_string_lossy().as_bytes())))
+fn entry(path: &Path, id: &str) -> Result<crate::credential_store::Entry, AppError> {
+    crate::credential_store::Entry::new("GeoD-private-MCP", &format!("{:x}:{id}", Sha256::digest(path.to_string_lossy().as_bytes())))
         .map_err(|_| error("MCP_CREDENTIAL_FAILED", "无法访问 MCP 本机凭据"))
 }
 pub(crate) fn save(path: &Path, id: &str, secret: &Secret) -> Result<(), AppError> {
@@ -42,8 +42,19 @@ pub(crate) fn save(path: &Path, id: &str, secret: &Secret) -> Result<(), AppErro
     if bytes.len() > 48 * 1024 { return Err(error("MCP_CONFIG_INVALID", "MCP 参数与凭据合计不能超过 48 KiB")); }
     entry(path,id)?.set_password(&bytes).map_err(|_| error("MCP_CREDENTIAL_FAILED", "无法保存 MCP 本机凭据"))
 }
+fn read_failure(cause: keyring::Error) -> AppError {
+    // Keep platform details (which may include the credential target) private.
+    // A locked or unavailable vault is not evidence that a connector was lost.
+    let message = match cause {
+        keyring::Error::NoEntry => "MCP 凭据缺失，请重新添加连接器",
+        keyring::Error::NoStorageAccess(_) => "无法访问系统凭据库，请检查系统登录状态和访问权限",
+        keyring::Error::BadEncoding(_) => "MCP 凭据格式无效，请重新配置连接器",
+        _ => "系统凭据库暂时无法读取 MCP 凭据，请检查系统凭据服务",
+    };
+    error("MCP_CREDENTIAL_FAILED", message)
+}
 pub(crate) fn load(path: &Path, id: &str) -> Result<Secret, AppError> {
-    let value = entry(path,id)?.get_password().map_err(|_| error("MCP_CREDENTIAL_FAILED", "MCP 凭据缺失，请重新添加连接器"))?;
+    let value = entry(path,id)?.get_password().map_err(read_failure)?;
     serde_json::from_str(&value).map_err(|_| error("MCP_CREDENTIAL_FAILED", "MCP 凭据不可读，请重新添加连接器"))
 }
 pub(crate) fn remove(path: &Path, id: &str) -> Result<(), AppError> {
@@ -115,6 +126,17 @@ pub(crate) fn transport_url(base:&str,secret:&Secret)->Result<String,AppError>{
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inaccessible_vault_is_not_a_missing_credential() {
+        assert!(read_failure(keyring::Error::NoEntry).message.contains("缺失"));
+        let failure = read_failure(keyring::Error::NoStorageAccess(Box::new(
+            std::io::Error::other("private-credential-target"),
+        )));
+        assert_eq!(failure.code, "MCP_CREDENTIAL_FAILED");
+        assert!(!failure.message.contains("缺失"));
+        assert!(!failure.message.contains("private-credential-target"));
+    }
     #[test]
     fn header_rotation_preserves_other_credentials_and_rejects_protocol_headers(){
         let mut secret=Secret::default();secret.query.insert("key".into(),"query-fixture".into());

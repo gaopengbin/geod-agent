@@ -1,7 +1,7 @@
 //! Three-dimensional service profiles. SQLite contains public metadata and
 //! credential references only; all token/header values stay in Windows Vault.
 use crate::{network, services, workspace_error, AppError, AppState};
-use keyring::Entry;
+use crate::credential_store::Entry;
 use rusqlite::{params, Connection as Db, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -504,11 +504,14 @@ pub(crate) async fn tiles3d_connection_test(
     }
     if credential.connection.kind=="mvt" {
         let raw=credential.connection.source_url().replace("{z}","0").replace("{x}","0").replace("{y}","0");
-        let mut builder=reqwest::Client::builder().gzip(true).timeout(Duration::from_secs(30)).redirect(reqwest::redirect::Policy::none());
-        if let Some(proxy)=proxy{builder=builder.proxy(reqwest::Proxy::all(proxy).map_err(|_|error("代理无效"))?);}
+        let builder = network::apply(
+            reqwest::Client::builder().gzip(true).timeout(Duration::from_secs(30))
+                .redirect(reqwest::redirect::Policy::none()).retry(reqwest::retry::never()),
+            proxy.as_deref(),
+        ).map_err(|_| error("代理无效"))?;
         let mut request=builder.build().map_err(|_|error("网络初始化失败"))?.get(raw).query(&credential.secrets.query);
         for (key,value) in credential.secrets.headers{request=request.header(key,value);}
-        let response=request.send().await.map_err(|_|error("矢量服务连接失败，请检查网络和凭证"))?;
+        let response=request.send().await.map_err(|e| probe_request_error("矢量服务", &e))?;
         if !response.status().is_success(){return Err(error(format!("矢量服务返回 HTTP {}",response.status().as_u16())));}
         return Ok(serde_json::json!({"connected":true,"version":"MVT","sourceUrl":credential.connection.source_url()}));
     }
@@ -519,29 +522,38 @@ pub(crate) async fn tiles3d_connection_test(
     test_endpoint(endpoint, proxy, 16 * 1024 * 1024).await
 }
 
+// A reqwest error can contain a query credential. Keep the stage, never
+// propagate the URL or the underlying request to the UI or logs.
+fn probe_request_error(service: &str, cause: &reqwest::Error) -> AppError {
+    let reason = match (cause.is_connect(), cause.is_timeout()) {
+        (true, true) => "建立连接超时，请检查地址、网络和代理设置",
+        (true, false) => "无法建立连接，请检查服务地址、网络和代理设置",
+        (false, true) => "等待响应超时，请检查网络和服务状态",
+        (false, false) => "请求中断，请检查服务状态与网络",
+    };
+    workspace_error("DATA_CONNECTION_FAILED", format!("{service}{reason}"))
+}
+
 async fn test_endpoint(
     endpoint: geod_tiles3d::ion::ResolvedEndpoint,
     proxy: Option<String>,
     max_decoded_bytes: usize,
 ) -> Result<serde_json::Value, AppError> {
-    let mut builder = reqwest::Client::builder()
-        .gzip(true)
-        .timeout(Duration::from_secs(30))
-        .redirect(reqwest::redirect::Policy::none());
-    if let Some(proxy) = proxy {
-        builder = builder.proxy(reqwest::Proxy::all(proxy).map_err(|_| error("代理设置无效"))?);
-    }
+    let builder = network::apply(
+        reqwest::Client::builder()
+            .gzip(true)
+            .timeout(Duration::from_secs(30))
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never()),
+        proxy.as_deref(),
+    ).map_err(|_| error("代理设置无效"))?;
     let client = builder.build().map_err(|_| error("无法初始化连接检查"))?;
     let mut request = client.get(&endpoint.tileset_url);
     for (name, value) in endpoint.headers {
         request = request.header(name, value);
     }
-    let mut response = request.send().await.map_err(|_| {
-        workspace_error(
-            "DATA_CONNECTION_FAILED",
-            "无法连接三维服务，请检查地址、凭证与网络",
-        )
-    })?;
+    let mut response = request.send().await
+        .map_err(|e| probe_request_error("三维服务", &e))?;
     if !response.status().is_success() {
         return Err(workspace_error(
             "DATA_CONNECTION_FAILED",
@@ -552,7 +564,11 @@ async fn test_endpoint(
     while let Some(chunk) = response
         .chunk()
         .await
-        .map_err(|_| error("三维服务响应读取失败"))?
+        .map_err(|e| workspace_error("DATA_CONNECTION_FAILED", if e.is_timeout() {
+            "读取三维服务响应超时"
+        } else {
+            "三维服务响应中断或解压失败"
+        }))?
     {
         // Chunks are already decompressed. Bound the actual JSON allocation,
         // not its much smaller gzip transfer length.
@@ -591,22 +607,29 @@ mod tests {
         let mut network=geod_vector::NetworkOptions::default();resolved.apply_vector(&mut network).unwrap();assert_eq!(network.query["access_token"],"synthetic-secret");
     }
     #[tokio::test]
+    async fn connection_probe_error_does_not_expose_url_or_credentials() {
+        let err = reqwest::Client::builder().no_proxy().build().unwrap()
+            .get("invalid-transport://example.invalid/?token=private-fixture")
+            .send().await.unwrap_err();
+        let safe = probe_request_error("三维服务", &err);
+        assert_eq!(safe.code, "DATA_CONNECTION_FAILED");
+        assert!(!safe.message.contains("private-fixture"));
+        assert!(!safe.message.contains("example.invalid"));
+    }
+    #[tokio::test]
     async fn connection_probe_decodes_real_http_gzip_and_bounds_decoded_json() {
         use flate2::{write::GzEncoder, Compression};
-        use std::io::{Read, Write};
+        use std::io::Write;
+        use tiny_http::{Header, Response};
         for oversized in [false, true] {
-            let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            let url = format!("http://{}/tileset.json", server.local_addr().unwrap());
-            let worker = std::thread::spawn(move || {
-                let (mut socket, _) = server.accept().unwrap();
-                socket
-                    .set_read_timeout(Some(Duration::from_secs(10)))
-                    .unwrap();
-                let mut input = [0u8; 4096];
-                let read = socket.read(&mut input).unwrap();
-                assert!(String::from_utf8_lossy(&input[..read])
-                    .to_lowercase()
-                    .contains("accept-encoding: gzip"));
+            let server = network::http_fixture::Fixture::spawn(1, move |request| {
+                assert_eq!(request.url(), "/tileset.json");
+                // Inspect complete parsed headers, never assume a TCP read
+                // contains the entire request.
+                assert!(request.headers().iter().any(|header|
+                    header.field.equiv("Accept-Encoding") &&
+                    header.value.as_str().split(',').any(|v| v.trim().eq_ignore_ascii_case("gzip"))
+                ));
                 let body = format!(
                     r#"{{"asset":{{"version":"1.0"}},"root":{{}},"extras":{{"label":"{}"}}}}"#,
                     if oversized {
@@ -619,11 +642,13 @@ mod tests {
                 encoder.write_all(body.as_bytes()).unwrap();
                 let bytes = encoder.finish().unwrap();
                 assert!(bytes.len() < 256);
-                write!(socket, "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", bytes.len()).unwrap();
-                socket.write_all(&bytes).unwrap();
+                request.respond(Response::from_data(bytes)
+                    .with_header(Header::from_bytes("Content-Encoding", "gzip").unwrap())
+                    .with_header(Header::from_bytes("Content-Type", "application/json").unwrap())
+                ).expect("send gzipped response");
             });
             let endpoint = geod_tiles3d::ion::ResolvedEndpoint {
-                tileset_url: url,
+                tileset_url: server.url("/tileset.json"),
                 headers: BTreeMap::new(),
                 inherit_query: false,
             };
@@ -633,7 +658,7 @@ mod tests {
             } else {
                 assert_eq!(result.unwrap()["version"], "1.0");
             }
-            worker.join().unwrap();
+            assert_eq!(server.finish().len(), 1);
         }
     }
     #[test]

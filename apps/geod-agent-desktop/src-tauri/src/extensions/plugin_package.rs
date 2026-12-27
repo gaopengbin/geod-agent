@@ -334,6 +334,21 @@ pub(crate) async fn plugin_remove(app:AppHandle,state:State<'_,ExtensionState>,s
 #[cfg(test)]
 mod tests {
     use super::*;
+    // TempDir removes the test store but not Windows credentials. Track only
+    // the identifiers returned by this particular fixture, including on panic.
+    struct FixtureCredentials<'a> {
+        state: &'a ExtensionState,
+        installed: &'a serde_json::Value,
+    }
+    impl Drop for FixtureCredentials<'_> {
+        fn drop(&mut self) {
+            for id in self.installed["connectorIds"].as_array().into_iter().flatten() {
+                let Some(id) = id.as_str() else { continue };
+                let result = crate::mcp_credentials::remove(&self.state.path, id);
+                if !std::thread::panicking() { result.expect("remove fixture credential"); }
+            }
+        }
+    }
     fn fixture(root:&Path){
         fs::create_dir_all(root.join("skills/read-map")).unwrap();
         fs::create_dir_all(root.join("scripts")).unwrap();
@@ -412,7 +427,9 @@ mod tests {
         let inline=parse(dir.path(),"alice").unwrap();assert_eq!(inline.servers.len(),1);assert_eq!(inline.skills.len(),1);
         assert!(!preview(&inline).to_string().contains("owned credential"));assert!(!inline.files.contains_key(".codex-plugin/plugin.json"));assert!(!inline.files.contains_key(".mcp.json"));
         let storage=tempfile::tempdir().unwrap();let state=ExtensionState::new(storage.path().join("agent-extensions.json"));
-        let hash=inline.record.sha256.clone();let installed=install(&state,inline,&hash,true).unwrap();let store=state.load().unwrap();let plugin=&store.plugins[0];
+        let hash=inline.record.sha256.clone();let installed=install(&state,inline,&hash,true).unwrap();
+        let _cleanup = FixtureCredentials { state: &state, installed: &installed };
+        let store=state.load().unwrap();let plugin=&store.plugins[0];
         assert_eq!(plugin.mcp_server_ids["local"],installed["connectorIds"][0].as_str().unwrap());
         let secret=crate::mcp_credentials::load(&state.path,&plugin.mcp_server_ids["local"]).unwrap();assert_eq!(secret.env["QA_PRIVATE_VALUE"],"owned credential");
         let mut manifest=manifest;manifest["mcpServers"]=json!({"mcpServers":servers});fs::write(dir.path().join(".codex-plugin/plugin.json"),manifest.to_string()).unwrap();
@@ -444,6 +461,7 @@ mod tests {
         fs::write(source.path().join("mcp.json"),json!({"mcpServers":{"notes":{"type":"http","url":"https://example.com/mcp"}}}).to_string()).unwrap();
         let package=parse(source.path(),"alice").unwrap();let view=preview(&package);assert_eq!(view["skills"].as_array().unwrap().len(),1);assert_eq!(view["registeredApps"][1]["route"],"bundledMcp");assert_eq!(view["registeredApps"][0]["route"],"unavailable");assert!(!package.files.contains_key(".app.json"));
         let storage=tempfile::tempdir().unwrap();let state=ExtensionState::new(storage.path().join("agent-extensions.json"));let hash=package.record.sha256.clone();let installed=install(&state,package,&hash,false).unwrap();
+        let _cleanup = FixtureCredentials { state: &state, installed: &installed };
         assert_eq!(installed["registeredApps"][1]["connectorId"],installed["connectorIds"][0]);assert_eq!(installed["registeredApps"][1]["enabled"],false);assert_eq!(installed["registeredApps"][0]["connectorId"],Value::Null);
         let mut store=state.load().unwrap();let record=store.plugins[0].clone();store.connector_settings.values_mut().next().unwrap().owner="bob".into();assert_eq!(super::super::plugin_apps::summary(&record,Some(&store))[1]["route"],"unavailable");
         let mut old=serde_json::to_value(&record).unwrap();old.as_object_mut().unwrap().remove("registeredApps");assert!(serde_json::from_value::<Record>(old).unwrap().registered_apps.is_empty());

@@ -13,7 +13,7 @@ from component_updates import archive_runtime
 from release_inventory import runtime_directories
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / 'artifacts/component-updates-20261012'
+OUTPUT = Path(os.environ.get('GEOD_COMPONENT_QA_DIR', ROOT / 'artifacts/component-updates-20261012'))
 OUTPUT.mkdir(parents=True, exist_ok=True)
 CLI = ROOT / 'apps/geod-agent-desktop/node_modules/@tauri-apps/cli/tauri.js'
 NATIVE = ROOT / 'apps/geod-agent-desktop/src-tauri'
@@ -64,6 +64,7 @@ with tempfile.TemporaryDirectory(prefix='geod-components-qa-', dir=OUTPUT) as te
     application.write_bytes(b'Signed application acceptance bytes. Never install or execute.\n')
     full = fixture / 'full.bin'
     full.write_bytes(b'Signed legacy full-installer acceptance bytes. Never execute.\n')
+    full.write_bytes(full.read_bytes() + bytes(128))
     app_artifact, full_artifact = descriptor(application), descriptor(full)
 
     def changed(id, suffix):
@@ -83,6 +84,16 @@ with tempfile.TemporaryDirectory(prefix='geod-components-qa-', dir=OUTPUT) as te
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
             pass
+
+        def do_HEAD(self):
+            requests.append('HEAD ' + self.path)
+            if self.path != '/probe-full.bin':
+                self.send_error(405)
+                return
+            assert self.headers.get('Accept-Encoding') == 'identity'
+            self.send_response(200)
+            self.send_header('Content-Length', str(len(payloads['probe-full.bin'])))
+            self.end_headers()
 
         def do_GET(self):
             requests.append(self.path)
@@ -109,9 +120,11 @@ with tempfile.TemporaryDirectory(prefix='geod-components-qa-', dir=OUTPUT) as te
     origin = 'http://127.0.0.1:' + str(server.server_port)
     for artifact in [app_artifact, full_artifact, *[p['artifact'] for p in packages], python_changed['artifact'], broken_audio['artifact'], truncated_audio['artifact']]:
         artifact['url'] = origin + '/' + artifact['url']
-    for name in ['unchanged', 'retry-cached', 'changed-one', 'missing-one', 'tampered-index', 'wrong-version-index', 'tampered-archive', 'truncated-archive', 'legacy-full', 'future-schema-full']:
+    payloads['probe-full.bin'] = payloads['full.bin']
+    for name in ['full-cheaper', 'legacy-size-head', 'unchanged', 'retry-cached', 'cached-cheaper',
+                 'duplicate-pointer', 'changed-one', 'missing-one', 'tampered-index', 'wrong-version-index', 'tampered-archive', 'truncated-archive', 'legacy-full', 'future-schema-full']:
         index = {'schema': 1, 'version': '0.2.5', 'platform': 'windows-x86_64', 'application': app_artifact, 'runtimes': copy.deepcopy(packages)}
-        replacement = {'changed-one': python_changed, 'tampered-archive': broken_audio, 'truncated-archive': truncated_audio}.get(name)
+        replacement = {'full-cheaper': python_changed, 'legacy-size-head': python_changed, 'changed-one': python_changed, 'tampered-archive': broken_audio, 'truncated-archive': truncated_audio}.get(name)
         if replacement:
             index['runtimes'] = [replacement if p['id'] == replacement['id'] else p for p in index['runtimes']]
         if name == 'future-schema-full':
@@ -127,6 +140,14 @@ with tempfile.TemporaryDirectory(prefix='geod-components-qa-', dir=OUTPUT) as te
         manifests[name] = {'version': '0.2.5', 'platforms': {'windows-x86_64': {'url': full_artifact['url'], 'signature': full_artifact['signature']}}}
         if name != 'legacy-full':
             manifests[name]['componentUpdate'] = pointer
+        platform = manifests[name]['platforms']['windows-x86_64']
+        if name in ('full-cheaper', 'cached-cheaper', 'duplicate-pointer', 'tampered-index'):
+            platform['bytes'] = full_artifact['bytes']
+            manifests[name]['componentUpdateBySize'] = pointer
+            if name != 'duplicate-pointer':
+                del manifests[name]['componentUpdate']
+        elif name == 'legacy-size-head':
+            platform['url'] = origin + '/probe-full.bin'
     payloads['broken-audio.tar.gz'] += b'corrupted after signing'
     key.unlink()  # No private key is needed while running the actual downloader.
     config = {'origin': origin, 'pubkey': key.with_suffix('.pub').read_text(encoding='utf-8').strip(), 'cache': str(fixture / 'cache'), 'resources': str(resources), 'result': str(OUTPUT / 'sdk-acceptance.json')}
@@ -147,7 +168,20 @@ with tempfile.TemporaryDirectory(prefix='geod-components-qa-', dir=OUTPUT) as te
     assert not any(path.endswith('.tar.gz') for path in requests[:first_change])
     assert requests.count('/changed-python.tar.gz') == 1
     assert requests.count('/python-runtime.tar.gz') == 1
-    assert requests.count('/full.bin') == 2  # Legacy/unknown future protocol; ordinary new updates use application.bin.
+    def traffic(name):
+        start = requests.index('/manifest/' + name) + 1
+        end = next((i for i in range(start, len(requests)) if requests[i].startswith('/manifest/')), len(requests))
+        return requests[start:end]
+
+    assert traffic('full-cheaper') == ['/full-cheaper.json', '/full.bin']
+    assert traffic('legacy-size-head') == ['/legacy-size-head.json', 'HEAD /probe-full.bin', '/probe-full.bin']
+    assert traffic('cached-cheaper') == ['/cached-cheaper.json', '/application.bin']
+    assert traffic('unchanged') == ['/unchanged.json', 'HEAD /full.bin', '/application.bin']
+    assert traffic('tampered-index') == ['/tampered-index.json']
+    assert traffic('duplicate-pointer') == []
+    assert traffic('legacy-full') == ['/full.bin']
+    assert requests.count('/full.bin') == 3
+    assert requests.count('/probe-full.bin') == 1
     result.update(requests=requests, zeroRuntimeDownloadsWhenUnchanged=True, changedRuntimeDownloads=1,
                   corruptSignaturesRejected=True, productionAccountUsed=False, creditsConsumed=0)
     (OUTPUT / 'sdk-acceptance.json').write_text(json.dumps(result, indent=2), encoding='utf-8')

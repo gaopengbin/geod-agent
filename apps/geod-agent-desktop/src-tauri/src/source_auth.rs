@@ -3,7 +3,7 @@ use crate::{open_store, workspace_error, AppError, AppState};
 use chrono::Utc;
 use geod_core::imagery::{AuthenticationMode, HttpSource, RuntimeToken, SourceAuthentication};
 use geod_task_engine::SourceDescriptor;
-use keyring::Entry;
+use crate::credential_store::Entry;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};

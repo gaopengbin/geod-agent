@@ -50,8 +50,8 @@ pub(crate) fn validate_options(options:&ReadOptions)->Result<(),AppError>{limits
 fn connections(root:&Path)->Result<Vec<Connection>,AppError> {
     crate::connection_registry::load(root)
 }
-fn credential(root:&Path,id:&str)->Result<keyring::Entry,AppError> {
-    keyring::Entry::new("GeoD-online-input",&format!("{}:{id}",root.file_name().unwrap().to_string_lossy()))
+fn credential(root:&Path,id:&str)->Result<crate::credential_store::Entry,AppError> {
+    crate::credential_store::Entry::new("GeoD-online-input",&format!("{}:{id}",root.file_name().unwrap().to_string_lossy()))
         .map_err(|_|workspace_error("INPUT_CREDENTIAL_FAILED","无法访问在线数据凭据"))
 }
 fn target(url:&str)->Result<Url,AppError> {

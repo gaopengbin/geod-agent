@@ -39,6 +39,30 @@ rtk python -X utf8 scripts/release_flow.py artifacts/release-next/recipe.json
 
 官网仍从源码构建和预览，不能替换编译后的 React Flight 字符串。可在配置的 `websiteSteps` 数组中加入 `release_flow.py` 的本地步骤格式，把官网构建/预览命令接入流程；不在生产服务器下载 GitHub 文件。官网准备会保存服务器原网站和索引信息，激活使用固定主机密钥的 SCP/SSH 批量上传及远端 SHA-256 检查。
 
+## 在线更新的下载量选择
+
+发布前，`public-files` 从本地签名核验回执读取完整安装包的字节数，再与签名索引、应用包和变化组件的大小相加结果比较。计算结果写入本次发布目录的 `update-cost.json`，仅供内部复核。公开目录只包含原有发布文件和更新清单。
+
+如果上一版发布在单独的检出目录，可在 `spec.json` 中填写 `previousRelease`。值为上一版发布回执目录的绝对路径，该目录需包含 `latest.json` 和 `cos-<版本>/component-update.json`。未配置时，脚本先检查本检出的 `artifacts/release-*`，再检查同一仓库登记的 `agent-<版本>` 发布工作树。只采用与 `previousCdnIndexSha256` 完全一致的更新清单，并核对它引用的组件索引的版本、长度和 SHA-256。两份文件都纳入断点恢复校验。显式目录不匹配时停止打包，自动查找没有匹配项时将基准记为未知，沿用兼容入口。全程无需读回 CDN 大包。
+
+- 旧客户端只识别 `componentUpdate`。按上一版标准安装计算，若组件路径总量大于或等于完整包，发布程序把原签名索引描述移到 `componentUpdateBySize`。旧客户端按标准更新协议取完整包。
+- 支持比较下载量的客户端只接受一个组件入口。先校验索引签名和版本，再按本机已安装文件和缓存的实际校验结果计价。两条路径都已经下载的索引只统计一次。已知缺失组件的下载量足以达到完整包大小时，直接选择完整包，不迁移组件或预取运行环境。
+- 安装包的 `platforms.windows-x86_64.bytes` 用于比较流量。旧清单没有大小时，只对已选安装包发一次不跟随跳转的 HEAD。长度未知时沿用签名组件流程。签名错误、索引损坏和载荷异常都保持失败，禁止静默切换到未经验证的文件。
+- 迁移使用单独的暂存目录，仅复制清单中的文件。小组件逐个复制，大量小文件最多分四组并行处理。缓存与原安装目录独立，写入后重新逐文件验算，成功后才整体启用。安装前仍会再核验。
+- 同一次启动内再次检查或重复点击下载时，先比较版本、安装地址、签名和组件索引引用，再核验安装包哈希和所有需要的组件。匹配时保留可安装状态，不重复下载。文件或发布标识改变时重新准备。重启后仍可复用校验通过的组件，磁盘上的安装包不能单独恢复验签状态。
+- 设置页在校验成功后显示下载方式、已下载的十进制 MB 和复用组件数。数量按本次更新器接收的索引和载荷计算，不含检查版本的请求、HTTP 头或网络重传。
+
+本机验证命令从非系统盘的项目根目录执行。以下验证使用临时测试签名和本地 HTTP 服务，不安装软件，不修改线上更新入口。
+
+```powershell
+rtk python -X utf8 -B scripts/test-release-update-cost.py
+rtk python -X utf8 -B scripts/test-component-updates.py
+rtk cargo build --manifest-path apps/geod-agent-desktop/src-tauri/Cargo.toml --locked --example component_update_acceptance --features tauri/test
+rtk python -X utf8 -B scripts/verify-component-updates.py
+```
+
+可通过本次进程的 `GEOD_COMPONENT_QA_DIR` 指定独立验收目录。验收程序将使用硬链接准备只读测试源文件，该目录需与本项目运行环境资源位于同一磁盘。
+
 ## 减少等待与重复工作
 
 - 本地步骤按命令、输入内容及输出内容校验后复用；任意一项变化即失效。每步记录耗时到 `flow/journal.json`。

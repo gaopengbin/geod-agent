@@ -8,6 +8,10 @@ use tauri::{ipc::Channel, AppHandle, Manager};
 use tauri_plugin_updater::Update;
 use std::time::Duration;
 
+#[path = "runtime_components/selection.rs"]
+mod selection;
+use selection::{Plan, ProxyFor};
+
 pub(crate) const IDS: &[&str] = &["codex-runtime", "pgedge-runtime", "document-runtime", "dbhub-runtime", "audio-runtime", "python-runtime"];
 static CACHE: OnceLock<PathBuf> = OnceLock::new();
 static VERIFIED: Mutex<BTreeMap<String, PathBuf>> = Mutex::new(BTreeMap::new());
@@ -83,21 +87,50 @@ fn publish(temp: tempfile::TempDir, target: &Path, expected: &str) -> Result<(),
     }
     fs::rename(temp.path(), target).map_err(|_| failure())
 }
-pub(crate) fn reuse(base: &Path, resources: &Path, component: &RuntimePackage) -> Result<bool, Value> {
+fn migrate_verified(base: &Path, resources: &Path, component: &RuntimePackage) -> Result<(), Value> {
     let target = component_path(base, &component.id, &component.manifest_sha256);
-    if verify(&target, &component.manifest_sha256).is_ok() { return Ok(true); }
     let source = resources.join(&component.id);
-    if verify(&source, &component.manifest_sha256).is_err() { return Ok(false); }
     fs::create_dir_all(base).map_err(|_| failure())?;
     let temp = tempfile::Builder::new().prefix("staging-").tempdir_in(base).map_err(|_| failure())?;
-    // Copy only pinned files; bytecode, local edits and unrelated files never migrate.
-    for name in entries(&source, &component.manifest_sha256)?.keys().map(String::as_str).chain(std::iter::once("manifest.json")) {
-        let target = temp.path().join(name);
-        fs::create_dir_all(target.parent().ok_or_else(failure)?).map_err(|_| failure())?;
-        fs::copy(source.join(name), target).map_err(|_| failure())?;
+    // Only migrate pinned, regular files to a private staging directory. Do
+    // not hard-link installed files: an in-place edit must not change a cache
+    // entry. The staged tree is re-hashed in full by publish().
+    let mut files: Vec<_> = entries(&source, &component.manifest_sha256)?.into_keys().collect();
+    files.push("manifest.json".into());
+    let staging = temp.path();
+    let directories: BTreeSet<_> = files.iter().filter_map(|name| Path::new(name).parent()).collect();
+    for folder in directories {
+        fs::create_dir_all(staging.join(folder)).map_err(|_| failure())?;
     }
-    publish(temp, &target, &component.manifest_sha256)?;
-    Ok(true)
+    let copy = |names: &[String]| -> Result<(), Value> {
+        for name in names {
+            let path = source.join(name);
+            if !regular(&path) { return Err(failure()); }
+            let mut input = fs::File::open(&path).map_err(|_| failure())?;
+            let mut output = fs::OpenOptions::new().write(true).create_new(true)
+                .open(staging.join(name)).map_err(|_| failure())?;
+            std::io::copy(&mut input, &mut output).map_err(|_| failure())?;
+            #[cfg(unix)]
+            output.set_permissions(input.metadata().map_err(|_| failure())?.permissions())
+                .map_err(|_| failure())?;
+        }
+        Ok(())
+    };
+    // Bound file handles and keep small runtimes single-threaded.
+    let lanes = std::thread::available_parallelism().map_or(1, usize::from)
+        .min(4).min(files.len().div_ceil(512));
+    if lanes == 1 {
+        copy(&files)?;
+    } else {
+        std::thread::scope(|scope| {
+            let jobs: Vec<_> = files.chunks(files.len().div_ceil(lanes))
+                .map(|chunk| scope.spawn(move || copy(chunk)))
+                .collect();
+            for job in jobs { job.join().map_err(|_| failure())??; }
+            Ok::<(), Value>(())
+        })?;
+    }
+    publish(temp, &target, &component.manifest_sha256)
 }
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -152,17 +185,28 @@ pub(crate) fn unpack(base: &Path, package: &RuntimePackage, bytes: &[u8]) -> Res
 
 fn update_failure(code: &str, message: &str) -> Value { json!({"code":code,"message":message}) }
 fn trusted_url(url: &reqwest::Url) -> bool { url.username().is_empty() && url.password().is_none() && (url.scheme()=="https" || (cfg!(debug_assertions) && url.scheme()=="http" && matches!(url.host_str(),Some("127.0.0.1"|"localhost"|"[::1]")))) }
-pub(crate) fn artifact_update(update: &Update, artifact: &Artifact, proxy_for: fn(&str) -> Result<Option<String>, Value>) -> Result<Update, Value> {
-    let url = reqwest::Url::parse(&artifact.url).map_err(|_| update_failure("UPDATE_COMPONENTS", "更新运行环境地址无效。"))?;
-    if !trusted_url(&url) { return Err(update_failure("UPDATE_COMPONENTS", "更新运行环境地址无效。")); }
-    let mut next = update.clone(); next.download_url = url; next.signature = artifact.signature.clone();
-    next.timeout = Some(Duration::from_secs(600));
-    next.proxy = proxy_for(&artifact.url)?
-        .map(|url| reqwest::Url::parse(&url)).transpose().map_err(|_| update_failure("UPDATE_NETWORK", "更新代理地址不可读。"))?;
-    next.no_proxy = next.proxy.is_none();
-    Ok(next)
+fn configure_download(mut update: Update, proxy_for: ProxyFor) -> Result<Update, Value> {
+    if !trusted_url(&update.download_url) {
+        return Err(update_failure("UPDATE_COMPONENTS", "更新下载地址无效。"));
+    }
+    // The manifest may be on another host. Resolve the proxy and timeout for
+    // the selected binary, even when switching to the full installer.
+    update.timeout = Some(Duration::from_secs(600));
+    update.proxy = proxy_for(update.download_url.as_str())?
+        .map(|url| reqwest::Url::parse(&url)).transpose()
+        .map_err(|_| update_failure("UPDATE_NETWORK", "更新代理地址不可读。"))?;
+    update.no_proxy = update.proxy.is_none();
+    Ok(update)
 }
-pub(crate) async fn download_artifact(update: &Update, artifact: &Artifact, events: &Channel<Value>, transferred: u64, proxy_for: fn(&str) -> Result<Option<String>, Value>) -> Result<Vec<u8>, Value> {
+
+pub(crate) fn artifact_update(update: &Update, artifact: &Artifact, proxy_for: ProxyFor) -> Result<Update, Value> {
+    let mut next = update.clone();
+    next.download_url = reqwest::Url::parse(&artifact.url)
+        .map_err(|_| update_failure("UPDATE_COMPONENTS", "更新运行环境地址无效。"))?;
+    next.signature = artifact.signature.clone();
+    configure_download(next, proxy_for)
+}
+pub(crate) async fn download_artifact(update: &Update, artifact: &Artifact, events: &Channel<Value>, transferred: u64, proxy_for: ProxyFor) -> Result<Vec<u8>, Value> {
     let update = artifact_update(update, artifact, proxy_for)?;
     let mut count = transferred;
     // During index/component preparation the final missing-component total is
@@ -173,9 +217,12 @@ pub(crate) async fn download_artifact(update: &Update, artifact: &Artifact, even
     verify_download(&bytes, artifact)?;
     Ok(bytes)
 }
-pub(crate) async fn prepare(update: Update, events: &Channel<Value>, base: PathBuf, resources: PathBuf, proxy_for: fn(&str) -> Result<Option<String>, Value>) -> Result<(Update, Option<UpdateIndex>, u64, usize), Value> {
-    let Some(pointer) = update.raw_json.get("componentUpdate") else { return Ok((update, None, 0, 0)); };
+pub(crate) async fn prepare(update: Update, events: &Channel<Value>, base: PathBuf, resources: PathBuf, proxy_for: ProxyFor) -> Result<(Update, Option<UpdateIndex>, u64, usize), Value> {
+    let Some(pointer) = selection::pointer(&update.raw_json)? else {
+        return Ok((configure_download(update, proxy_for)?, None, 0, 0));
+    };
     let pointer: Artifact = serde_json::from_value(pointer.clone()).map_err(|_| update_failure("UPDATE_COMPONENTS", "更新运行环境清单无效。"))?;
+    validate_artifact(&pointer)?;
     if pointer.bytes > 1_000_000 { return Err(update_failure("UPDATE_COMPONENTS", "更新运行环境清单无效。")); }
     // The ordinary updater remains a full-installer fallback for old clients.
     // Only a separately signed, version-bound index can select the small installer.
@@ -183,15 +230,32 @@ pub(crate) async fn prepare(update: Update, events: &Channel<Value>, base: PathB
     let value: Value = serde_json::from_slice(&index_bytes).map_err(|_| update_failure("UPDATE_COMPONENTS", "更新运行环境清单无效。"))?;
     // A future signed component protocol must not strand this client. The
     // ordinary full installer remains independently signed and self-contained.
-    if value["schema"] != 1 { return Ok((update, None, index_bytes.len() as u64, 0)); }
+    if value["schema"] != 1 { return Ok((configure_download(update, proxy_for)?, None, index_bytes.len() as u64, 0)); }
     let index: UpdateIndex = serde_json::from_value(value).map_err(|_| update_failure("UPDATE_COMPONENTS", "更新运行环境清单无效。"))?;
     index.validate(&update.version)?;
-    let mut transferred = index_bytes.len() as u64; let mut reused = 0;
+    let mut transferred = index_bytes.len() as u64;
+    let _ = events.send(json!({"phase":"planning","downloaded":transferred}));
+    let full_size = selection::full_size(&update, proxy_for).await;
+    let app_bytes = index.application.bytes;
+    let packages = index.runtimes.clone();
+    let cache = base.clone();
+    let plan = tauri::async_runtime::spawn_blocking(move || {
+        let plan = selection::choose(&cache, &resources, app_bytes, &packages, full_size);
+        if let Plan::Components { migrate, .. } = &plan {
+            for package in &packages {
+                if migrate.contains(&package.id) {
+                    migrate_verified(&cache, &resources, package)?;
+                }
+            }
+        }
+        Ok::<_, Value>(plan)
+    }).await.map_err(|_| update_failure("UPDATE_COMPONENTS", "无法准备更新运行环境。"))??;
+    let Plan::Components { missing, .. } = plan else {
+        return Ok((configure_download(update, proxy_for)?, None, transferred, 0));
+    };
+    let reused = index.runtimes.len() - missing.len();
     for package in &index.runtimes {
-        let (base_copy, resources_copy, package_copy) = (base.clone(), resources.clone(), package.clone());
-        let cached = tauri::async_runtime::spawn_blocking(move || reuse(&base_copy, &resources_copy, &package_copy))
-            .await.map_err(|_| update_failure("UPDATE_COMPONENTS", "无法准备更新运行环境。"))??;
-        if cached { reused += 1; continue; }
+        if !missing.contains(&package.id) { continue; }
         let bytes = download_artifact(&update, &package.artifact, events, transferred, proxy_for).await?;
         transferred += bytes.len() as u64;
         let (base_copy, package_copy) = (base.clone(), package.clone());
@@ -205,6 +269,15 @@ pub(crate) async fn prepare(update: Update, events: &Channel<Value>, base: PathB
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn reuse(cache: &Path, resources: &Path, p: &RuntimePackage) -> Result<bool, Value> {
+        let Plan::Components { missing, migrate } =
+            selection::choose(cache, resources, 1, std::slice::from_ref(p), None)
+        else { panic!("no installer size") };
+        if migrate.contains(&p.id) {
+            migrate_verified(cache, resources, p)?;
+        }
+        Ok(missing.is_empty())
+    }
     fn package(root: &Path, id: &str, content: &[u8]) -> RuntimePackage {
         fs::create_dir_all(root.join("nested")).unwrap(); fs::write(root.join("nested/engine.bin"), content).unwrap();
         fs::write(root.join("manifest.json"), serde_json::to_vec(&json!({"files":{"nested/engine.bin":format!("{:x}",Sha256::digest(content))}})).unwrap()).unwrap();
@@ -222,6 +295,35 @@ mod tests {
         let dir=tempfile::tempdir().unwrap();let resources=dir.path().join("installed");let source=resources.join("codex-runtime");let p=package(&source,"codex-runtime",b"working runtime");
         let cache=dir.path().join("cache");assert!(reuse(&cache,&resources,&p).unwrap());fs::remove_dir_all(resources).unwrap();
         assert!(reuse(&cache,&dir.path().join("absent"),&p).unwrap());verify(&component_path(&cache,&p.id,&p.manifest_sha256),&p.manifest_sha256).unwrap();
+    }
+    #[test]
+    fn large_migration_is_independent_and_only_activates_verified_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let resources = dir.path().join("installed");
+        let cache = dir.path().join("cache");
+        let source = resources.join("dbhub-runtime");
+        let mut package = package(&source, "dbhub-runtime", b"db");
+        let mut files = serde_json::Map::new();
+        let expected = format!("{:x}", Sha256::digest(b"db"));
+        for i in 0..520 {
+            let name = format!("nested/{i}.js");
+            fs::write(source.join(&name), b"db").unwrap();
+            files.insert(name, json!(expected));
+        }
+        let manifest = source.join("manifest.json");
+        fs::write(&manifest, serde_json::to_vec(&json!({"files":files})).unwrap()).unwrap();
+        package.manifest_sha256 = hash(&manifest).unwrap();
+        let target = component_path(&cache, &package.id, &package.manifest_sha256);
+        let file = source.join("nested/510.js");
+        // Simulate a file changing after planning and before staging.
+        fs::write(&file, b"changed").unwrap();
+        assert!(migrate_verified(&cache, &resources, &package).is_err());
+        assert!(!target.exists());
+        fs::write(&file, b"db").unwrap();
+        migrate_verified(&cache, &resources, &package).unwrap();
+        fs::write(&file, b"local edit").unwrap();
+        assert!(!target.join("nested/engine.bin").exists());
+        verify(&target, &package.manifest_sha256).unwrap();
     }
     #[test]
     fn changed_component_is_atomic_and_does_not_replace_previous_runtime() {
@@ -258,6 +360,53 @@ mod tests {
         archive.append_data(&mut header,"linked-engine",std::io::empty()).unwrap();let bytes=archive.into_inner().unwrap().finish().unwrap();
         p.artifact.bytes=bytes.len() as u64;p.artifact.sha256=format!("{:x}",Sha256::digest(&bytes));let cache=dir.path().join("cache");
         assert!(unpack(&cache,&p,&bytes).is_err());assert!(!component_path(&cache,&p.id,&p.manifest_sha256).exists());assert!(!dir.path().join("outside").exists());
+    }
+    #[test]
+    fn compare_before_copying_or_fetching_in_any_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("cache");
+        let resources = dir.path().join("installed");
+        let existing = package(&resources.join("dbhub-runtime"), "dbhub-runtime", b"same");
+        let mut small = package(&dir.path().join("unavailable"), "audio-runtime", b"new");
+        let mut big = package(&dir.path().join("other"), "codex-runtime", b"newer");
+        small.artifact.bytes = 20;
+        big.artifact.bytes = 60;
+        let mut packages = vec![existing, small, big];
+        let price = |p: &[RuntimePackage], full| selection::choose(&cache,&resources,40,p,full);
+        for _ in 0..2 {
+            for limit in [39,40,80,119,120] {
+                assert_eq!(price(&packages,Some(limit)),Plan::Full);
+                assert!(!cache.exists());
+            }
+            for limit in [Some(121),None] {
+                assert_eq!(price(&packages,limit),Plan::Components{
+                    missing:BTreeSet::from(["audio-runtime".into(),"codex-runtime".into()]),
+                    migrate:BTreeSet::from(["dbhub-runtime".into()])
+                });
+                assert!(!cache.exists());
+            }
+            packages.reverse();
+        }
+    }
+
+    #[test]
+    fn corrupt_pin_match_reprices_before_transfer_and_keeps_prior_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("cache");
+        let resources = dir.path().join("installed");
+        let mut p = package(&resources.join("codex-runtime"),"codex-runtime",b"ok");
+        p.artifact.bytes = 7;
+        let plan = || selection::choose(&cache,&resources,4,std::slice::from_ref(&p),Some(10));
+        let bundled = resources.join("codex-runtime/nested/engine.bin");
+        let cached = component_path(&cache,&p.id,&p.manifest_sha256).join("nested/engine.bin");
+        assert!(reuse(&cache,&resources,&p).unwrap());
+        fs::write(&bundled,b"corrupt").unwrap();
+        assert_eq!(plan(),Plan::Components{missing:BTreeSet::new(),migrate:BTreeSet::new()});
+        fs::write(&cached,b"corrupt").unwrap();
+        assert_eq!(plan(),Plan::Full);
+        assert_eq!(fs::read(&cached).unwrap(),b"corrupt");
+        fs::write(&bundled,b"ok").unwrap();
+        assert_eq!(plan(),Plan::Components{missing:BTreeSet::new(),migrate:BTreeSet::from([p.id.clone()])});
     }
     #[test]
     fn real_prepared_runtimes_match_build_pins() {

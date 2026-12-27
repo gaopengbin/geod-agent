@@ -1,4 +1,4 @@
-use crate::{background_runtime, cache_management, codex_runtime::CodexState, desktop_backups, runtime_components::{self, UpdateIndex}};
+use crate::{background_runtime, cache_management, codex_runtime::CodexState, desktop_backups, runtime_components};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -33,12 +33,9 @@ impl Default for Preferences {
         }
     }
 }
-struct Downloaded {
-    update: Update,
-    path: PathBuf,
-    sha256: String,
-    components: Option<UpdateIndex>,
-}
+mod downloaded;
+use downloaded::{Downloaded, Offer};
+
 #[derive(Default)]
 pub struct DesktopUpdates {
     pending: Mutex<Option<Update>>,
@@ -176,6 +173,23 @@ pub fn desktop_update_preferences(
     save(&app, &value)?;
     desktop_settings_get(app)
 }
+// Called under the update operation gate. Never hold a mutex while hashing.
+// An invalid receipt returns to "available" without initiating any transfer.
+async fn checked_download(app: &AppHandle, state: &DesktopUpdates, update: &Update) -> Option<Value> {
+    let saved = state.downloaded.lock().unwrap().clone()?;
+    let expected = Offer::from(update);
+    let cache = runtime_components::cache(app).ok()?;
+    let view = saved.view(update_view(update));
+    let matches = tauri::async_runtime::spawn_blocking(move || saved.matches(&expected, &cache))
+        .await.unwrap_or(false);
+    if matches {
+        Some(view)
+    } else {
+        *state.downloaded.lock().unwrap() = None;
+        None
+    }
+}
+
 #[tauri::command]
 pub async fn desktop_update_check(
     app: AppHandle,
@@ -226,19 +240,12 @@ pub async fn desktop_update_check(
         value.last_update_check = Some(chrono::Utc::now().to_rfc3339());
         save(&app, &value)?;
     }
-    let result = update.as_ref().map(update_view).unwrap_or_else(
-        || json!({"state":"upToDate","currentVersion":app.package_info().version.to_string()}),
-    );
-    {
-        let mut downloaded = state.downloaded.lock().unwrap();
-        if downloaded.as_ref().is_some_and(|saved| {
-            update
-                .as_ref()
-                .is_none_or(|new| new.version != saved.update.version)
-        }) {
-            *downloaded = None;
-        }
-    }
+    let result = if let Some(next) = &update {
+        checked_download(&app, &state, next).await.unwrap_or_else(|| update_view(next))
+    } else {
+        *state.downloaded.lock().unwrap() = None;
+        json!({"state":"upToDate","currentVersion":app.package_info().version.to_string()})
+    };
     *state.pending.lock().unwrap() = update;
     Ok(result)
 }
@@ -257,6 +264,11 @@ pub async fn desktop_update_download(
         .clone()
         .filter(|update| update.version == version)
         .ok_or_else(|| failure("UPDATE_CHANGED", "更新信息已变化，请重新检查。"))?;
+    if let Some(ready) = checked_download(&app, &state, &update).await {
+        let _ = events.send(json!({"phase":"ready","downloaded":ready["bytes"]}));
+        return Ok(ready);
+    }
+    let offer = Offer::from(&update);
     let (update, components, transferred, reused) = runtime_components::prepare(update, &events, runtime_components::cache(&app)?, app.path().resource_dir().map_err(|_| failure("UPDATE_COMPONENTS", "无法读取本机运行环境。"))?, |url| crate::network::proxy_for(url).map_err(|_| failure("UPDATE_NETWORK", "无法读取更新网络设置。"))).await?;
     let mut downloaded = transferred;
     let bytes = update
@@ -292,15 +304,12 @@ pub async fn desktop_update_download(
     fs::write(&temporary, &bytes)
         .and_then(|_| fs::rename(temporary, &target))
         .map_err(|_| failure("UPDATE_STORAGE", "无法保存更新文件。"))?;
-    let size = bytes.len();
-    *state.downloaded.lock().unwrap() = Some(Downloaded {
-        update: update.clone(),
-        path: target,
-        sha256,
-        components,
-    });
-    let _ = events.send(json!({"phase":"ready","downloaded":size as u64 + transferred}));
-    Ok(json!({"state":"ready","version":update.version,"bytes":size as u64 + transferred,"verified":true,"reusedRuntimes":reused}))
+    let total = bytes.len() as u64 + transferred;
+    let saved = Downloaded { offer, update, path: target, sha256, components, total, reused };
+    let ready = saved.view(update_view(&saved.update));
+    *state.downloaded.lock().unwrap() = Some(saved);
+    let _ = events.send(json!({"phase":"ready","downloaded":total}));
+    Ok(ready)
 }
 
 

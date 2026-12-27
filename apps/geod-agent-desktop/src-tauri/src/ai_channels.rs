@@ -221,8 +221,8 @@ fn validate(draft: &ChannelDraft) -> Result<String, ServiceError> {
     }
     endpoint(&draft.base_url)
 }
-fn vault(state: &AiChannels, reference: &str) -> Result<keyring::Entry, ServiceError> {
-    keyring::Entry::new(
+fn vault(state: &AiChannels, reference: &str) -> Result<crate::credential_store::Entry, ServiceError> {
+    crate::credential_store::Entry::new(
         "GeoD-AI-channels",
         &format!(
             "{:x}:{reference}",

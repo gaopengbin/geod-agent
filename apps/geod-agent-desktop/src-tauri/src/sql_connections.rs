@@ -1,6 +1,6 @@
 //! Generic attribute databases complement the existing spatial PostgreSQL MCP.
 use crate::{read_workspace, services, workspace_error, AppError, AppState};
-use keyring::Entry;
+use crate::credential_store::Entry;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
